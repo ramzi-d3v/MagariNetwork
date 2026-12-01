@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && (
+        request.auth.token.get('admin', false) == true ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') in ['admin', 'super_admin']
+      );
+    }
+
+    match /users/{userId} {
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && request.resource.data.role == 'customer'
+        && request.resource.data.roles == ['customer']
+        && request.resource.data.isAdmin == false;
+
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['displayName', 'firstName', 'lastName', 'phoneNumber', 'profilePicture'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /cars/{carId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /carCategories/{categoryId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /paymentMethods/{methodId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.paymentStatus == 'unpaid'
+        && request.resource.data.carId is string
+        && exists(/databases/$(database)/documents/cars/$(request.resource.data.carId))
+        && request.resource.data.startDate is string
+        && request.resource.data.endDate is string
+        && request.resource.data.endDate > request.resource.data.startDate
+        && request.resource.data.days is number
+        && request.resource.data.totalCost is number
+        && request.resource.data.phoneNumber is string
+        && request.resource.data.location is string
+        && request.resource.data.paymentMethod is string
+        && request.resource.data.paymentMethod.size() > 0
+        && request.resource.data.paymentNumber is string
+        && request.resource.data.paymentNumber.size() > 0
+        && request.resource.data.keys().hasOnly([
+          'carId', 'carBrand', 'carImage', 'pricePerDay', 'discountPercent', 'totalCost', 'days',
+          'startDate', 'endDate', 'notes', 'userId', 'userEmail', 'userName', 'phoneNumber', 'location', 'paymentMethod', 'paymentNumber',
+          'status', 'paymentStatus', 'createdAt'
+        ]);
+
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /carReservations/{bookingId} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['carId', 'startDate', 'endDate', 'status'])
+        && request.resource.data.status == 'pending'
+        && existsAfter(/databases/$(database)/documents/bookings/$(bookingId))
+        && getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.userId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.carId == request.resource.data.carId
+        && getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.startDate == request.resource.data.startDate
+        && getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.endDate == request.resource.data.endDate;
+      allow update, delete: if isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
