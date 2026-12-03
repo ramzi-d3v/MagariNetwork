@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { format } from "date-fns"
 import { serverTimestamp } from "firebase/firestore"
-import { FileText, Receipt } from "lucide-react"
+import { CalendarDays, CarFront, CheckCircle2, CircleDollarSign, FileText, Receipt } from "lucide-react"
 import { useAuth } from "@/firebase/AuthContext"
 import { getAllDocuments, updateDocument } from "@/firebase/databaseOperations"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "sonner"
+import AdminStatCard from "@/components/AdminStatCard"
 import RentalDuration from "@/components/RentalDuration"
 import { formatTSh } from "@/lib/currency"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -80,6 +81,20 @@ export default function AdminBookingsPage() {
     return <div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-gray-800" /></div>
   }
 
+  const pendingCount = rentals.filter((b) => b.status === "pending").length
+  const activeCount = rentals.filter((b) => b.status === "active").length
+  const completedCount = rentals.filter((b) => b.status === "completed").length
+  const unpaidCount = rentals.filter((b) => b.paymentStatus !== "paid").length
+  const paidRevenue = rentals
+    .filter((b) => b.paymentStatus === "paid")
+    .reduce((sum, b) => sum + Number(b.totalCost || 0), 0)
+  const bookingStats = [
+    { label: "Total rentals", value: rentals.length, detail: `${pendingCount} pending approval`, icon: CalendarDays },
+    { label: "Active rentals", value: activeCount, detail: "Currently on the road", icon: CarFront },
+    { label: "Completed", value: completedCount, detail: "Returned & finished", icon: CheckCircle2 },
+    { label: "Paid revenue", value: formatTSh(paidRevenue), detail: `${unpaidCount} unpaid rentals`, icon: CircleDollarSign },
+  ]
+
   return (
     <div className="admin-bookings-page min-h-full overflow-x-hidden bg-[#f8faf7] p-4 md:p-8">
       <div className="space-y-6">
@@ -90,6 +105,12 @@ export default function AdminBookingsPage() {
           </div>
           <Button variant="outline" onClick={() => router.push("/admin")}>← Dashboard</Button>
         </div>
+
+        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {bookingStats.map((stat) => (
+            <AdminStatCard key={stat.label} {...stat} />
+          ))}
+        </section>
 
         <div className="flex flex-wrap items-center gap-3">
           <Input placeholder="Search by client, car…" value={search} onChange={e => setSearch(e.target.value)} className="max-w-xs" />

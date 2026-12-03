@@ -8,6 +8,7 @@ import { ArrowUpRight, CalendarDays, CarFront, CircleDollarSign, Plus, UsersRoun
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import AdminStatCard from "@/components/AdminStatCard"
 import { formatTSh } from "@/lib/currency"
 
 export default function AdminDashboard() {
@@ -49,10 +50,10 @@ export default function AdminDashboard() {
   }
 
   const overview = [
-    { label: "Fleet vehicles", value: stats.cars, detail: "Cars in your workspace", icon: CarFront },
-    { label: "Rentals", value: stats.rentals, detail: "All rental requests", icon: CalendarDays },
-    { label: "Clients", value: stats.clients, detail: "Registered customers", icon: UsersRound },
-    { label: "Revenue", value: formatTSh(stats.revenue), detail: "Paid rental total", icon: CircleDollarSign },
+    { label: "Fleet vehicles", value: stats.cars, detail: "Cars in your workspace", icon: CarFront, href: "/admin/cars" },
+    { label: "Rentals", value: stats.rentals, detail: "All rental requests", icon: CalendarDays, href: "/admin/bookings" },
+    { label: "Clients", value: stats.clients, detail: "Registered customers", icon: UsersRound, href: "/admin/clients" },
+    { label: "Revenue", value: formatTSh(stats.revenue), detail: "Paid rental total", icon: CircleDollarSign, href: "/admin/bookings" },
   ]
 
   const actions = [
@@ -70,11 +71,11 @@ export default function AdminDashboard() {
             <h1 className="mt-1 text-3xl font-semibold tracking-tight">Good to see you</h1>
             <p className="mt-2 text-sm text-muted-foreground">A clear view of your fleet and rental activity.</p>
           </div>
-          <Button asChild className="gap-2 bg-[#71855d] hover:bg-[#61744f]"><Link href="/admin/cars"><Plus className="size-4" /> Add car</Link></Button>
+          <Button asChild className="gap-2 bg-[#71855d] hover:bg-[#61744f]"><Link href="/admin/cars"><Plus className="size-4" /> Add car listing</Link></Button>
         </header>
 
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {overview.map(({ label, value, detail, icon: Icon }) => <Card key={label} className="gap-0 border-border/70 py-0 shadow-none"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><span className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</span><span className="flex size-8 items-center justify-center rounded-lg bg-[#eef3e9] text-[#71855d]"><Icon className="size-4" /></span></div><p className="text-2xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-xs text-muted-foreground">{detail}</p></CardContent></Card>)}
+          {overview.map((item) => <AdminStatCard key={item.label} {...item} />)}
         </section>
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_15rem]">

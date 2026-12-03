@@ -1,7 +1,7 @@
 "use client"
 import { useState, useEffect } from "react"
 import { useRouter, useParams } from "next/navigation"
-import { collection, onSnapshot, query, where } from "firebase/firestore"
+import { collection, onSnapshot, query } from "firebase/firestore"
 import { ArrowLeft, CarFront, CircleCheck, Mail, MapPin, Phone, UserRound } from "lucide-react"
 import { useAuth } from "@/firebase/AuthContext"
 import { createBooking, getSingleDocument, getBookingsForCar } from "@/firebase/databaseOperations"
@@ -15,6 +15,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getCarPricing } from "@/lib/car-pricing"
 import { formatTSh } from "@/lib/currency"
+import { getPaymentProvider } from "@/lib/payment-methods"
 
 export default function BookCarPage() {
   const router = useRouter()
@@ -79,13 +80,13 @@ export default function BookCarPage() {
     }
 
     return onSnapshot(
-      query(collection(db, "paymentMethods"), where("isActive", "==", true)),
+      query(collection(db, "paymentMethods")),
       (snapshot) => {
-        const activeMethods = snapshot.docs
+        const availableMethods = snapshot.docs
           .map((methodDoc) => ({ id: methodDoc.id, ...methodDoc.data() }))
           .filter((method) => method.name?.trim() && method.number?.trim())
           .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
-        setPaymentMethods(activeMethods)
+        setPaymentMethods(availableMethods)
         setPaymentMethodsError("")
         setPaymentMethodsLoading(false)
       },
@@ -110,7 +111,10 @@ export default function BookCarPage() {
   const days = calcDays()
   const pricePerDay = car ? getCarPricing(car).pricePerDay : 0
   const totalCost = days * pricePerDay
-  const selectedPaymentMethod = paymentMethods.find((method) => method.name === form.paymentMethod)
+  const selectedPaymentMethod = paymentMethods.find(
+    (method) => method.id === form.paymentMethod || method.name === form.paymentMethod,
+  )
+  const selectedPaymentProvider = getPaymentProvider(selectedPaymentMethod)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -153,6 +157,8 @@ export default function BookCarPage() {
         phoneNumber: form.phoneNumber.trim(),
         location: form.location.trim(),
         paymentMethod: selectedPaymentMethod.name,
+        paymentProvider: selectedPaymentProvider?.label || selectedPaymentMethod.providerLabel || "",
+        paymentLogo: selectedPaymentProvider?.logo || "",
         paymentNumber: selectedPaymentMethod.number.trim(),
         status: "pending",
         paymentStatus: "unpaid",
@@ -380,9 +386,19 @@ export default function BookCarPage() {
                     <SelectValue placeholder={paymentMethodsLoading ? "Loading payment methods…" : "Select a payment method"} />
                   </SelectTrigger>
                   <SelectContent>
-                    {paymentMethods.map((method) => (
-                      <SelectItem key={method.id} value={method.name}>{method.name}</SelectItem>
-                    ))}
+                    {paymentMethods.map((method) => {
+                      const providerInfo = getPaymentProvider(method)
+                      return (
+                        <SelectItem key={method.id} value={method.id}>
+                          <span className="flex items-center gap-2">
+                            {providerInfo?.logo && (
+                              <img src={providerInfo.logo} alt="" className="h-4 w-7 shrink-0 object-contain" />
+                            )}
+                            <span>{method.name}</span>
+                          </span>
+                        </SelectItem>
+                      )
+                    })}
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-neutral-500">
@@ -391,9 +407,19 @@ export default function BookCarPage() {
                     : "The rental team will confirm payment after reviewing your request.")}
                 </p>
                 {selectedPaymentMethod && (
-                  <p className="text-xs font-medium text-neutral-700">
-                    Pay to: {selectedPaymentMethod.number}
-                  </p>
+                  <div className="flex items-center gap-3 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2">
+                    {selectedPaymentProvider?.logo && (
+                      <img
+                        src={selectedPaymentProvider.logo}
+                        alt={selectedPaymentProvider.label || selectedPaymentMethod.name}
+                        className="h-7 w-11 shrink-0 rounded border bg-white object-contain p-0.5"
+                      />
+                    )}
+                    <div className="min-w-0 text-xs">
+                      <p className="font-semibold text-neutral-800">{selectedPaymentMethod.name}</p>
+                      <p className="text-neutral-600">Pay to: {selectedPaymentMethod.number}</p>
+                    </div>
+                  </div>
                 )}
               </div>
 

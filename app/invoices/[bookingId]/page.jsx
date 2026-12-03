@@ -9,6 +9,7 @@ import { useAuth } from "@/firebase/AuthContext"
 import { db } from "@/firebase/firebaseInit"
 import { Button } from "@/components/ui/button"
 import { formatTSh } from "@/lib/currency"
+import { getPaymentProvider } from "@/lib/payment-methods"
 
 function getDate(value) {
   if (!value) return null
@@ -99,6 +100,11 @@ export default function InvoicePage() {
   const invoiceDate = rental.paidAt || rental.createdAt
   const paymentMethod = rental.paymentMethod || "Not selected"
   const paymentNumber = rental.paymentNumber || "Not provided"
+  const paymentProvider = getPaymentProvider({
+    logo: rental.paymentLogo,
+    providerLabel: rental.paymentProvider,
+    name: rental.paymentProvider || rental.paymentMethod,
+  })
 
   return (
     <main className={`min-h-screen px-4 py-8 text-[#171717] print:bg-white print:py-0 ${paid ? "bg-[#f0f5eb]" : "bg-[#f2f4f8]"}`}>
@@ -175,7 +181,16 @@ export default function InvoicePage() {
 
         <section aria-label="Payment method" className="mt-[32px]">
           <h2 className="text-[16px] font-normal leading-[22px]">PAYMENT METHOD</h2>
-          <p className="mt-[12px] text-[14px] leading-[21px] text-[#888]">{paymentMethod}</p>
+          <div className="mt-[12px] flex items-center gap-3">
+            {paymentProvider?.logo && (
+              <img
+                src={paymentProvider.logo}
+                alt={paymentProvider.label || paymentMethod}
+                className="h-7 w-11 shrink-0 border border-[#e6e6e6] bg-white object-contain p-0.5"
+              />
+            )}
+            <p className="text-[14px] leading-[21px] text-[#888]">{paymentMethod}</p>
+          </div>
           <h2 className="mt-4 text-[16px] font-normal leading-[22px]">PAYMENT NUMBER</h2>
           <p className="mt-[12px] text-[14px] leading-[21px] text-[#888]">{paymentNumber}</p>
         </section>

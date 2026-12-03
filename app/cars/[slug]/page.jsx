@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { useParams } from "next/navigation"
+import { useParams, useSearchParams } from "next/navigation"
 import { AlertCircle, CarFront, ChevronLeft, ChevronRight, Cog, Fuel, Users } from "lucide-react"
+import { useAuth } from "@/firebase/AuthContext"
 import { getSingleDocument } from "@/firebase/databaseOperations"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,6 +14,14 @@ import { formatTSh } from "@/lib/currency"
 
 export default function CarDetailsPage() {
   const { slug } = useParams()
+  const searchParams = useSearchParams()
+  const { authUser, isFetchingAuthUser } = useAuth()
+  const previewRequested = searchParams.get("preview") === "1"
+  const isAdmin = Boolean(
+    authUser?.isAdmin === true ||
+    authUser?.role === "admin" ||
+    authUser?.role === "super_admin"
+  )
   const [car, setCar] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -21,12 +30,22 @@ export default function CarDetailsPage() {
 
   useEffect(() => {
     if (!slug || typeof slug !== "string") return
+    setLoading(true)
+    setCar(null)
+    setError("")
+    if (previewRequested && isFetchingAuthUser) return
+    if (previewRequested && !isAdmin) {
+      setError("Admin access is required to preview unpublished listings.")
+      setLoading(false)
+      return
+    }
+
     let active = true
     const carId = slug.split("--", 1)[0]
 
     getSingleDocument("cars", carId).then((result) => {
       if (!active) return
-      if (!result || result.isPublished !== true || result.status !== "available") {
+      if (!result || (!previewRequested && (result.isPublished !== true || result.status !== "available"))) {
         setError("This car is no longer available.")
       } else {
         setCar(result)
@@ -40,7 +59,7 @@ export default function CarDetailsPage() {
     })
 
     return () => { active = false }
-  }, [slug])
+  }, [slug, previewRequested, isFetchingAuthUser, isAdmin])
 
   if (loading) {
     return <div className="flex min-h-[60vh] items-center justify-center"><div className="size-8 animate-spin rounded-full border-b-2 border-gray-800" /></div>
@@ -74,6 +93,12 @@ export default function CarDetailsPage() {
 
   return (
     <main className="min-h-screen bg-white pb-12 text-[#242922]">
+      {previewRequested && (
+        <div className="mx-auto flex w-[92%] max-w-[1100px] items-center justify-between gap-3 py-4 sm:w-[81.5%]">
+          <p className="text-sm font-medium text-amber-800">Admin preview — this listing is not visible to customers.</p>
+          <Button asChild variant="outline" size="sm"><Link href="/admin/cars">Back to car listings</Link></Button>
+        </div>
+      )}
       <header className="relative h-[254px] w-full overflow-hidden bg-[#71837b] sm:h-[34.65vw] sm:max-h-[440px]">
         {galleryImages[0]
           ? <img src={galleryImages[0]} alt={title} className="size-full object-cover object-center" />
@@ -197,10 +222,16 @@ export default function CarDetailsPage() {
             {car.year && <div><p className="text-[10px] tracking-[1px] text-[#7a8574]">YEAR</p><p className="mt-1 text-sm">{car.year}</p></div>}
           </div>
           {hasDiscount && <p className="mt-5 text-xs font-medium text-[#55713e]">{discountPercent}% off the original daily rate</p>}
-          <Button asChild className="mt-6 w-full bg-[#7A9B5F] text-white shadow-sm hover:bg-[#6b8953] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7A9B5F]" size="lg">
-            <Link href={`/book/${car.id}`}>Request this rental</Link>
-          </Button>
-          <p className="mt-3 text-center text-xs leading-5 text-neutral-500">No payment required now. We’ll confirm availability with you.</p>
+          {previewRequested ? (
+            <p className="mt-6 text-center text-xs leading-5 text-amber-800">Booking is disabled in admin preview. Approve and publish this listing to make it available to customers.</p>
+          ) : (
+            <>
+              <Button asChild className="mt-6 w-full bg-[#7A9B5F] text-white shadow-sm hover:bg-[#6b8953] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7A9B5F]" size="lg">
+                <Link href={`/book/${car.id}`}>Request this rental</Link>
+              </Button>
+              <p className="mt-3 text-center text-xs leading-5 text-neutral-500">No payment required now. We’ll confirm availability with you.</p>
+            </>
+          )}
         </aside>
       </div>
     </main>

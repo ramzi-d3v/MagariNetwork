@@ -1,22 +1,22 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   AlertCircle,
   CarFront,
+  Check,
   CircleDollarSign,
   Eye,
   EyeOff,
   ImagePlus,
+  Minus,
   Pencil,
   Plus,
   ScanEye,
   Search,
-  Star,
   Trash2,
-  Upload,
-  X,
+  XCircle,
 } from "lucide-react"
 import { collection, onSnapshot, query } from "firebase/firestore"
 import { useAuth } from "@/firebase/AuthContext"
@@ -25,7 +25,7 @@ import { createDocument, deleteDocument, updateDocument } from "@/firebase/datab
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import AdminStatCard from "@/components/AdminStatCard"
 import {
   Dialog,
   DialogContent,
@@ -49,11 +49,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
-import { getCarPricing, getCarSlug } from "@/lib/car-pricing"
+import { getCarPricing, getCarSlug, MAX_CAR_IMAGES } from "@/lib/car-pricing"
 import { isDateWithinRange } from "@/lib/date-range"
 import { formatTSh } from "@/lib/currency"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import DateRangePicker from "@/components/DateRangePicker"
+import CarImageGalleryEditor from "@/components/CarImageGalleryEditor"
 
 const EMPTY_CAR = {
   brand: "",
@@ -74,8 +76,6 @@ const EMPTY_CAR = {
   isPublished: true,
 }
 
-const MAX_CAR_IMAGES = 5
-
 const getCarImages = (car) => [...new Set(
   [car?.image, ...(Array.isArray(car?.images) ? car.images : [])]
     .filter((image) => typeof image === "string" && image.trim())
@@ -91,14 +91,16 @@ export default function AdminCarsPage() {
   const [editId, setEditId] = useState(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteCar, setDeleteCar] = useState(null)
+  const [rejectCar, setRejectCar] = useState(null)
+  const [rejectionReason, setRejectionReason] = useState("")
+  const [isRejecting, setIsRejecting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [error, setError] = useState("")
-  const [imageUrlDraft, setImageUrlDraft] = useState("")
   const [search, setSearch] = useState("")
   const [filter, setFilter] = useState("all")
+  const [listingType, setListingType] = useState("admin")
   const [dateRange, setDateRange] = useState(undefined)
-  const imageInputRef = useRef(null)
   const admin = isAdmin()
 
   useEffect(() => {
@@ -134,25 +136,42 @@ export default function AdminCarsPage() {
     })
   }, [authUser, admin])
 
-  const filteredCars = useMemo(() => cars.filter((car) => {
+  const sourceCars = useMemo(
+    () => cars.filter((car) => listingType === "partners" ? Boolean(car.ownerId) : !car.ownerId),
+    [cars, listingType],
+  )
+
+  const filteredCars = useMemo(() => sourceCars.filter((car) => {
     const matchesSearch = !search ||
       `${car.brand || ""} ${car.model || ""}`.toLowerCase().includes(search.toLowerCase())
     const matchesFilter = filter === "all" ||
       (filter === "published" && car.isPublished === true) ||
-      (filter === "drafts" && car.isPublished !== true)
+      (filter === "drafts" && car.isPublished !== true) ||
+      (filter === "pending" && car.approvalStatus === "pending") ||
+      (filter === "rejected" && car.approvalStatus === "rejected")
     return matchesSearch && matchesFilter && isDateWithinRange(car.createdAt, dateRange)
-  }), [cars, search, filter, dateRange])
+  }), [sourceCars, search, filter, dateRange])
 
+  const adminCarCount = cars.filter((car) => !car.ownerId).length
+  const partnerCarCount = cars.filter((car) => Boolean(car.ownerId)).length
+  const publishedCount = cars.filter((car) => car.isPublished === true).length
+  const pendingApprovalCount = cars.filter((car) => car.approvalStatus === "pending").length
+  const draftCount = cars.length - publishedCount
+  const availableCount = cars.filter((car) => (car.status || "available") === "available").length
   const stats = [
-    { label: "Fleet vehicles", value: cars.length, icon: CarFront },
-    { label: "Published", value: cars.filter((car) => car.isPublished === true).length, icon: Eye },
-    { label: "Drafts", value: cars.filter((car) => car.isPublished !== true).length, icon: EyeOff },
-    { label: "Daily rate from", value: cars.length ? formatTSh(Math.min(...cars.map((car) => getCarPricing(car).pricePerDay))) : "—", icon: CircleDollarSign },
+    { label: "Fleet vehicles", value: cars.length, detail: `${availableCount} available to rent`, icon: CarFront },
+    { label: "Published", value: publishedCount, detail: "Visible on website", icon: Eye },
+    { label: "Pending / Drafts", value: draftCount, detail: pendingApprovalCount ? `${pendingApprovalCount} awaiting approval` : "Hidden from customers", icon: EyeOff },
+    {
+      label: "Daily rate from",
+      value: cars.length ? formatTSh(Math.min(...cars.map((car) => getCarPricing(car).pricePerDay))) : "—",
+      detail: "Lowest daily price",
+      icon: CircleDollarSign,
+    },
   ]
 
   const openForm = (car) => {
     setError("")
-    setImageUrlDraft("")
     setEditId(car?.id || null)
     const images = getCarImages(car)
     setForm(car ? { ...EMPTY_CAR, ...car, images, image: images[0] || "" } : { ...EMPTY_CAR })
@@ -195,52 +214,55 @@ export default function AdminCarsPage() {
     }
   }
 
-  const handleImageUpload = async (event) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ""
-    if (!files.length) return
-    const currentCount = form.images?.length || 0
-    if (files.length > MAX_CAR_IMAGES - currentCount) {
-      setError(`You can add up to ${MAX_CAR_IMAGES} images per car. Remove an image before adding more.`)
+  const setCarImage = (index, url) => {
+    const currentImages = form.images || []
+    if (index > currentImages.length || index >= MAX_CAR_IMAGES) {
+      setError("Add the previous photo slot first.")
+      return false
+    }
+    if (currentImages.some((image, imageIndex) => imageIndex !== index && image === url)) {
+      setError("That image is already in the gallery.")
+      return false
+    }
+
+    const images = [...currentImages]
+    images[index] = url
+    const nextImages = getCarImages({ images })
+    setForm((current) => ({ ...current, images: nextImages, image: nextImages[0] || "" }))
+    setError("")
+    return true
+  }
+
+  const uploadCarFiles = async (slotIndex, fileList) => {
+    const file = Array.from(fileList || [])[0]
+    if (!file) return
+    if (slotIndex > (form.images?.length || 0) || slotIndex >= MAX_CAR_IMAGES) {
+      setError("Add the previous photo slot first.")
       return
     }
-    if (files.some((file) => !file.type.startsWith("image/"))) {
+    if (!file.type.startsWith("image/")) {
       setError("Choose image files only.")
       return
     }
-    if (files.some((file) => file.size > 10 * 1024 * 1024)) {
+    if (file.size > 10 * 1024 * 1024) {
       setError("Each image must be 10 MB or smaller.")
-      return
-    }
-
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET
-    if (!cloudName || !uploadPreset) {
-      setError("Cloudinary is not configured. Set NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME and NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET, or paste an image URL.")
       return
     }
 
     setUploadingImage(true)
     setError("")
     try {
-      for (const file of files) {
-        const body = new FormData()
-        body.append("file", file)
-        body.append("upload_preset", uploadPreset)
-        const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-          method: "POST",
-          body,
-        })
-        const result = await response.json()
-        if (!response.ok || !result.secure_url) {
-          throw new Error(result.error?.message || "Cloudinary upload failed.")
-        }
-        setForm((current) => {
-          const images = getCarImages({ images: [...(current.images || []), result.secure_url] })
-          return { ...current, images, image: images[0] || "" }
-        })
+      const body = new FormData()
+      body.append("file", file)
+      const response = await fetch("/api/cloudinary/upload", {
+        method: "POST",
+        body,
+      })
+      const result = await response.json()
+      if (!response.ok || !result.secure_url) {
+        throw new Error(result.error || "Cloudinary upload failed.")
       }
-      toast.success(files.length === 1 ? "Image uploaded" : `${files.length} images uploaded`)
+      if (setCarImage(slotIndex, result.secure_url)) toast.success("Image uploaded")
     } catch (uploadError) {
       console.error("[AdminFleet] Cloudinary image upload failed:", uploadError)
       setError(uploadError.message || "Image upload failed.")
@@ -249,45 +271,54 @@ export default function AdminCarsPage() {
     }
   }
 
-  const addImageUrl = () => {
-    const url = imageUrlDraft.trim()
-    if (!url) return
-    try {
-      const parsedUrl = new URL(url)
-      if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error()
-    } catch {
-      setError("Enter a valid image URL.")
-      return
-    }
-    const images = form.images || []
-    if (images.length >= MAX_CAR_IMAGES) {
-      setError(`You can add up to ${MAX_CAR_IMAGES} images per car.`)
-      return
-    }
-    if (images.includes(url)) {
-      setError("That image is already in the gallery.")
-      return
-    }
-    setForm((current) => {
-      const nextImages = getCarImages({ images: [...(current.images || []), url] })
-      return { ...current, images: nextImages, image: nextImages[0] || "" }
-    })
-    setImageUrlDraft("")
-    setError("")
-  }
-
   const updateCarImages = (images) => {
     const nextImages = getCarImages({ images })
     setForm((current) => ({ ...current, images: nextImages, image: nextImages[0] || "" }))
   }
 
   const handlePublish = async (car) => {
-    const result = await updateDocument("cars", car.id, { isPublished: car.isPublished !== true })
+    const nextPublished = car.isPublished !== true
+    const result = await updateDocument("cars", car.id, {
+      isPublished: nextPublished,
+      ...(nextPublished ? { approvalStatus: "approved", rejectionReason: "" } : {}),
+    })
     if (!result.success) {
       toast.error("Could not update the listing visibility.")
       return
     }
-    toast.success(car.isPublished ? "Listing moved to drafts" : "Listing published")
+    toast.success(nextPublished ? "Listing published to website" : "Listing moved to drafts")
+  }
+
+  const handleApprove = async (car) => {
+    const result = await updateDocument("cars", car.id, {
+      approvalStatus: "approved",
+      isPublished: true,
+      rejectionReason: "",
+    })
+    if (!result.success) {
+      toast.error("Could not approve this car listing.")
+      return
+    }
+    toast.success("Car approved and published to website")
+  }
+
+  const handleReject = async () => {
+    if (!rejectCar || !rejectionReason.trim()) return
+    setIsRejecting(true)
+    const result = await updateDocument("cars", rejectCar.id, {
+      approvalStatus: "rejected",
+      isPublished: false,
+      rejectionReason: rejectionReason.trim(),
+    })
+    if (!result.success) {
+      toast.error("Could not reject this car listing.")
+      setIsRejecting(false)
+      return
+    }
+    toast.success("Car listing rejected")
+    setRejectCar(null)
+    setRejectionReason("")
+    setIsRejecting(false)
   }
 
   const handleDelete = async () => {
@@ -315,23 +346,20 @@ export default function AdminCarsPage() {
             <p className="mt-1 text-sm text-muted-foreground">Create, preview, and publish the cars shown on your website.</p>
           </div>
           <Button onClick={() => openForm(null)} className="gap-2">
-            <Plus className="size-4" /> Add car
+            <Plus className="size-4" /> Add car listing
           </Button>
         </header>
 
+        <Tabs value={listingType} onValueChange={setListingType}>
+          <TabsList className="grid h-auto w-full max-w-md grid-cols-2">
+            <TabsTrigger value="admin">Admin listings ({adminCarCount})</TabsTrigger>
+            <TabsTrigger value="partners">Partner listings ({partnerCarCount})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {stats.map(({ label, value, icon: Icon }) => (
-            <Card key={label}>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm text-muted-foreground">{label}</p>
-                  <p className="mt-1 text-2xl font-semibold">{value}</p>
-                </div>
-                <span className="flex size-10 items-center justify-center rounded-lg bg-gray-100 text-gray-700">
-                  <Icon className="size-5" />
-                </span>
-              </CardContent>
-            </Card>
+          {stats.map((stat) => (
+            <AdminStatCard key={stat.label} {...stat} />
           ))}
         </section>
 
@@ -351,8 +379,10 @@ export default function AdminCarsPage() {
                 <SelectTrigger className="w-full sm:w-44"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All listings</SelectItem>
+                  <SelectItem value="pending">Pending approval ({pendingApprovalCount})</SelectItem>
                   <SelectItem value="published">Published</SelectItem>
                   <SelectItem value="drafts">Drafts</SelectItem>
+                  <SelectItem value="rejected">Rejected</SelectItem>
                 </SelectContent>
               </Select>
               <DateRangePicker value={dateRange} onChange={setDateRange} />
@@ -363,11 +393,11 @@ export default function AdminCarsPage() {
             {filteredCars.length === 0 ? (
               <div className="flex flex-col items-center rounded-lg border border-dashed py-14 text-center">
                 <ImagePlus className="mb-3 size-8 text-muted-foreground" />
-                <p className="font-medium">{cars.length ? "No listings match these filters" : "Your fleet is empty"}</p>
+                <p className="font-medium">{sourceCars.length ? "No listings match these filters" : listingType === "partners" ? "No partner listings yet" : "Your fleet is empty"}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {cars.length ? "Change your search or filter." : "Create a car listing to show it on the website."}
+                  {sourceCars.length ? "Change your search or filter." : listingType === "partners" ? "Partner-submitted cars will appear here for review." : "Create a car listing to show it on the website."}
                 </p>
-                {!cars.length && <Button variant="outline" className="mt-4 gap-2" onClick={() => openForm(null)}><Plus className="size-4" />Add your first car</Button>}
+                {!sourceCars.length && listingType === "admin" && <Button variant="outline" className="mt-4 gap-2" onClick={() => openForm(null)}><Plus className="size-4" />Add your first car</Button>}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -385,37 +415,102 @@ export default function AdminCarsPage() {
                   <tbody className="divide-y bg-background">
                     {filteredCars.map((car) => (
                       <tr key={car.id} className="align-top transition-colors hover:bg-muted/30">
-                        <td className="px-3 py-2.5"><div className="flex items-center gap-2">{car.image ? <img src={car.image} alt={`${car.brand} ${car.model || ""}`} className="size-8 shrink-0 rounded bg-muted object-cover" onError={(event) => { event.currentTarget.style.display = "none" }} /> : <span className="flex size-8 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><CarFront className="size-4" /></span>}<div className="min-w-0"><p className="truncate font-medium">{car.brand} {car.model}</p>{car.categoryName && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{car.categoryName}</p>}</div></div></td>
+                        <td className="px-3 py-2.5"><div className="flex items-center gap-2">{car.image ? <img src={car.image} alt={`${car.brand} ${car.model || ""}`} className="size-8 shrink-0 rounded bg-muted object-cover" onError={(event) => { event.currentTarget.style.display = "none" }} /> : <span className="flex size-8 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><CarFront className="size-4" /></span>}<div className="min-w-0"><p className="truncate font-medium">{car.brand} {car.model}</p>{car.categoryName && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{car.categoryName}</p>}{car.ownerName && <p className="mt-0.5 truncate text-[11px] text-[#55713e]">Partner: {car.ownerName}</p>}</div></div></td>
                         <td className="px-3 py-2.5 text-muted-foreground">{[car.year, car.transmission, car.fuel, car.seats ? `${car.seats} seats` : ""].filter(Boolean).join(" · ") || "—"}</td>
                         <td className="px-3 py-2.5"><p className="font-medium">{formatTSh(getCarPricing(car).pricePerDay)}<span className="font-normal text-muted-foreground"> / day</span></p>{getCarPricing(car).hasDiscount && <p className="text-[11px] text-muted-foreground">{getCarPricing(car).discountPercent}% off</p>}</td>
-                        <td className="px-3 py-2.5"><Badge className={car.isPublished ? "bg-[#e8f1e2] text-[#55713e]" : "bg-muted text-muted-foreground"}>{car.isPublished ? "Published" : "Draft"}</Badge></td>
+                        <td className="px-3 py-2.5">
+                          {car.approvalStatus === "pending" ? (
+                            <Badge className="bg-amber-100 text-amber-800">Pending approval</Badge>
+                          ) : car.approvalStatus === "rejected" ? (
+                            <Badge className="bg-red-100 text-red-700">Rejected</Badge>
+                          ) : (
+                            <Badge className={car.isPublished ? "bg-[#e8f1e2] text-[#55713e]" : "bg-muted text-muted-foreground"}>{car.isPublished ? "Published" : "Draft"}</Badge>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5"><span className="capitalize text-muted-foreground">{car.status || "available"}</span></td>
                         <td className="px-3 py-2.5">
                           <div className="flex justify-end gap-1">
+                            {listingType === "partners" ? (
+                              <>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label="Approve and publish car"
+                                      className="text-[#55713e] hover:bg-[#e8f1e2]"
+                                      disabled={car.approvalStatus === "approved" || car.isPublished === true}
+                                      onClick={() => handleApprove(car)}
+                                    ><Check className="size-4" /></Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Approve & publish</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label="Reject car"
+                                      className="text-destructive hover:bg-red-50"
+                                      disabled={car.approvalStatus === "rejected"}
+                                      onClick={() => {
+                                        setRejectCar(car)
+                                        setRejectionReason("")
+                                      }}
+                                    ><XCircle className="size-4" /></Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Reject</TooltipContent>
+                                </Tooltip>
+                              </>
+                            ) : car.approvalStatus === "pending" && (
+                              <>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label="Approve and publish car" className="text-[#55713e] hover:bg-[#e8f1e2]" onClick={() => handleApprove(car)}><Check className="size-4" /></Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Approve & publish</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label="Reject car" className="text-destructive hover:bg-red-50" onClick={() => handleReject(car)}><XCircle className="size-4" /></Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Reject</TooltipContent>
+                                </Tooltip>
+                              </>
+                            )}
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" aria-label="View car details" onClick={() => router.push(`/cars/${getCarSlug(car)}`)}><ScanEye className="size-4" /></Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label="View car details"
+                                  onClick={() => router.push(`/cars/${getCarSlug(car)}${car.isPublished === true ? "" : "?preview=1"}`)}
+                                ><ScanEye className="size-4" /></Button>
                               </TooltipTrigger>
                               <TooltipContent>View car details</TooltipContent>
                             </Tooltip>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" aria-label="Edit car" onClick={() => openForm(car)}><Pencil className="size-4" /></Button>
-                              </TooltipTrigger>
-                              <TooltipContent>Edit car</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" aria-label={car.isPublished ? "Unpublish car" : "Publish car"} onClick={() => handlePublish(car)}>{car.isPublished ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{car.isPublished ? "Unpublish car" : "Publish car"}</TooltipContent>
-                            </Tooltip>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon" aria-label="Delete car" onClick={() => setDeleteCar(car)}><Trash2 className="size-4 text-destructive" /></Button>
-                              </TooltipTrigger>
-                              <TooltipContent>Delete car</TooltipContent>
-                            </Tooltip>
+                            {listingType === "admin" && (
+                              <>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label="Edit car" onClick={() => openForm(car)}><Pencil className="size-4" /></Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Edit car</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label={car.isPublished ? "Unpublish car" : "Publish car"} onClick={() => handlePublish(car)}>{car.isPublished ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>{car.isPublished ? "Unpublish car" : "Publish car"}</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button variant="ghost" size="icon" aria-label="Delete car" onClick={() => setDeleteCar(car)}><Trash2 className="size-4 text-destructive" /></Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Delete car</TooltipContent>
+                                </Tooltip>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -431,14 +526,14 @@ export default function AdminCarsPage() {
         if (!open && uploadingImage) return
         setDialogOpen(open)
       }}>
-        <DialogContent className="max-h-[90vh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto">
+        <DialogContent className="max-h-[92vh] w-[calc(100vw-2rem)] sm:max-w-4xl overflow-y-auto p-6 sm:p-8">
           <DialogHeader>
             <DialogTitle>{editId ? "Edit car listing" : "Add a car"}</DialogTitle>
             <DialogDescription>Published listings appear on the website as soon as they are saved.</DialogDescription>
           </DialogHeader>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          <form id="car-form" onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+          <form id="car-form" onSubmit={handleSubmit} className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="space-y-1.5">
                 <Label htmlFor="brand">Make *</Label>
                 <Input id="brand" value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} required />
@@ -447,7 +542,7 @@ export default function AdminCarsPage() {
                 <Label htmlFor="model">Model</Label>
                 <Input id="model" value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} />
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
+              <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
                 <Label htmlFor="car-category">Category *</Label>
                 <Select
                   value={form.categoryId}
@@ -486,14 +581,49 @@ export default function AdminCarsPage() {
                   onChange={(event) => setForm({ ...form, discountPercent: Math.min(100, Math.max(0, Number(event.target.value) || 0)) })}
                 />
               </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor="seats">Seats</Label>
-                <Input id="seats" type="number" value={form.seats} onChange={(event) => setForm({ ...form, seats: event.target.value })} />
+                <div className="flex h-9 items-center overflow-hidden rounded-md border border-input bg-background shadow-xs">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-full w-9 shrink-0 rounded-none border-r"
+                    aria-label="Decrease seats"
+                    disabled={(Number(form.seats) || 1) <= 1}
+                    onClick={() => setForm({ ...form, seats: Math.max(1, (Number(form.seats) || 1) - 1) })}
+                  >
+                    <Minus className="size-3.5" />
+                  </Button>
+                  <input
+                    id="seats"
+                    type="number"
+                    min="1"
+                    value={Math.max(1, Number(form.seats) || 1)}
+                    onChange={(event) => {
+                      const next = Number.parseInt(event.target.value, 10)
+                      setForm({ ...form, seats: Number.isNaN(next) ? 1 : Math.max(1, next) })
+                    }}
+                    className="h-full w-full bg-transparent text-center text-sm font-medium outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-full w-9 shrink-0 rounded-none border-l"
+                    aria-label="Increase seats"
+                    onClick={() => setForm({ ...form, seats: Math.max(1, (Number(form.seats) || 1) + 1) })}
+                  >
+                    <Plus className="size-3.5" />
+                  </Button>
+                </div>
               </div>
               <div className="space-y-1.5">
                 <Label>Status</Label>
                 <Select value={form.status} onValueChange={(status) => setForm({ ...form, status })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="available">Available</SelectItem>
                     <SelectItem value="booked">Rented</SelectItem>
@@ -504,7 +634,7 @@ export default function AdminCarsPage() {
               <div className="space-y-1.5">
                 <Label>Transmission</Label>
                 <Select value={form.transmission} onValueChange={(transmission) => setForm({ ...form, transmission })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="automatic">Automatic</SelectItem>
                     <SelectItem value="manual">Manual</SelectItem>
@@ -514,7 +644,7 @@ export default function AdminCarsPage() {
               <div className="space-y-1.5">
                 <Label>Fuel type</Label>
                 <Select value={form.fuel} onValueChange={(fuel) => setForm({ ...form, fuel })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="petrol">Petrol</SelectItem>
                     <SelectItem value="diesel">Diesel</SelectItem>
@@ -524,47 +654,13 @@ export default function AdminCarsPage() {
                 </Select>
               </div>
             </div>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <Label>Car images</Label>
-                <span className="text-xs text-muted-foreground">{form.images?.length || 0}/{MAX_CAR_IMAGES}</span>
-              </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleImageUpload} />
-                <Button type="button" variant="outline" size="sm" className="gap-2" disabled={uploadingImage || (form.images?.length || 0) >= MAX_CAR_IMAGES} onClick={() => imageInputRef.current?.click()}>
-                  <Upload className="size-4" />{uploadingImage ? "Uploading..." : "Upload images"}
-                </Button>
-                <span className="self-center text-xs text-muted-foreground">Up to five images, 10 MB each.</span>
-              </div>
-              <div className="flex gap-2">
-                <Input
-                  aria-label="Image URL"
-                  type="url"
-                  placeholder="Paste an image URL..."
-                  value={imageUrlDraft}
-                  disabled={uploadingImage || (form.images?.length || 0) >= MAX_CAR_IMAGES}
-                  onChange={(event) => setImageUrlDraft(event.target.value)}
-                />
-                <Button type="button" variant="secondary" disabled={uploadingImage || !imageUrlDraft.trim() || (form.images?.length || 0) >= MAX_CAR_IMAGES} onClick={addImageUrl}>Add URL</Button>
-              </div>
-              {(form.images || []).length > 0 && (
-                <div className="grid grid-cols-2 gap-3 pt-1 sm:grid-cols-3">
-                  {form.images.map((image, index) => (
-                    <div key={`${image}-${index}`} className="relative overflow-hidden rounded-md border bg-muted">
-                      <img src={image} alt={`Car photo ${index + 1}`} className="aspect-[4/3] w-full object-cover" />
-                      <div className="flex items-center justify-between gap-1 p-1.5">
-                        {index === 0
-                          ? <span className="flex items-center gap-1 text-xs font-medium text-foreground"><Star className="size-3.5 fill-current" />Cover</span>
-                          : <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={uploadingImage} onClick={() => updateCarImages([image, ...form.images.filter((_, itemIndex) => itemIndex !== index)])}>Set cover</Button>}
-                        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={`Remove car photo ${index + 1}`} disabled={uploadingImage} onClick={() => updateCarImages(form.images.filter((_, itemIndex) => itemIndex !== index))}>
-                          <X className="size-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <CarImageGalleryEditor
+              images={form.images || []}
+              uploading={uploadingImage}
+              onUpload={uploadCarFiles}
+              onSetImage={setCarImage}
+              onRemove={(index) => updateCarImages(form.images.filter((_, imageIndex) => imageIndex !== index))}
+            />
             <div className="space-y-1.5">
               <Label htmlFor="description">Description</Label>
               <Input id="description" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
@@ -589,6 +685,57 @@ export default function AdminCarsPage() {
           <DialogFooter>
             <Button type="button" variant="outline" disabled={uploadingImage} onClick={() => setDialogOpen(false)}>Cancel</Button>
             <Button type="submit" form="car-form" disabled={submitting || uploadingImage}>{uploadingImage ? "Uploading images..." : submitting ? "Saving..." : editId ? "Save changes" : "Create listing"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(rejectCar)}
+        onOpenChange={(open) => {
+          if (isRejecting) return
+          if (!open) {
+            setRejectCar(null)
+            setRejectionReason("")
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Reject {rejectCar ? `${rejectCar.brand} ${rejectCar.model || ""}` : "car listing"}?</DialogTitle>
+            <DialogDescription>
+              Give the partner a clear reason so they know what to fix before resubmitting.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="rejection-reason">Reason for rejection *</Label>
+            <textarea
+              id="rejection-reason"
+              value={rejectionReason}
+              onChange={(event) => setRejectionReason(event.target.value)}
+              placeholder="Explain what needs to be corrected..."
+              maxLength={1000}
+              required
+              className="min-h-28 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isRejecting}
+              onClick={() => {
+                setRejectCar(null)
+                setRejectionReason("")
+              }}
+            >Cancel</Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isRejecting || !rejectionReason.trim()}
+              onClick={handleReject}
+            >
+              {isRejecting ? "Rejecting..." : "Reject listing"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

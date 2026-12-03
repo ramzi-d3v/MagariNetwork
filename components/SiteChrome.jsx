@@ -6,7 +6,7 @@ import Footer from "@/components/Footer"
 
 export default function SiteChrome({ children }) {
   const pathname = usePathname()
-  if (pathname.startsWith("/admin")) return children
+  if (pathname === "/login" || pathname.startsWith("/admin") || pathname.startsWith("/partner")) return children
 
   return (
     <>

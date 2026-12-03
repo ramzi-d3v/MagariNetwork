@@ -24,6 +24,8 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import PaymentMethodSettings from "@/components/PaymentMethodSettings"
+import PartnerDocumentTypeSettings from "@/components/PartnerDocumentTypeSettings"
+import { PARTNER_DOCUMENT_VERIFICATION_ENABLED } from "@/lib/feature-flags"
 
 export default function AdminSettingsPage() {
   const router = useRouter()
@@ -124,9 +126,10 @@ export default function AdminSettingsPage() {
         {error && !dialogOpen && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
 
         <Tabs defaultValue="categories" className="space-y-4">
-          <TabsList className="grid h-10 w-full max-w-sm grid-cols-2 rounded-md bg-white">
+          <TabsList className={`grid h-10 w-full rounded-md bg-white ${PARTNER_DOCUMENT_VERIFICATION_ENABLED ? "max-w-lg grid-cols-3" : "max-w-sm grid-cols-2"}`}>
             <TabsTrigger value="categories">Car categories</TabsTrigger>
             <TabsTrigger value="payments">Payment methods</TabsTrigger>
+            {PARTNER_DOCUMENT_VERIFICATION_ENABLED && <TabsTrigger value="partner-documents">Partner documents</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="categories">
@@ -164,6 +167,12 @@ export default function AdminSettingsPage() {
           <TabsContent value="payments">
             <PaymentMethodSettings />
           </TabsContent>
+
+          {PARTNER_DOCUMENT_VERIFICATION_ENABLED && (
+            <TabsContent value="partner-documents">
+              <PartnerDocumentTypeSettings />
+            </TabsContent>
+          )}
         </Tabs>
       </div>
 

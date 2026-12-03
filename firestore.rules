@@ -13,6 +13,21 @@ service cloud.firestore {
       );
     }
 
+    function isPartnerUser(userData) {
+      return (
+          userData.get('role', '') == 'partner'
+          || (userData.get('roles', []) is list && 'partner' in userData.get('roles', []))
+        )
+        && userData.get('isActive', true) != false
+        && !(userData.get('status', '') in ['suspended', 'blocked']);
+    }
+
+    function isPartner() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && isPartnerUser(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
+    }
+
     match /users/{userId} {
       allow create: if signedIn()
         && request.auth.uid == userId
@@ -33,12 +48,49 @@ service cloud.firestore {
 
     match /cars/{carId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow create: if isAdmin() || (
+        isPartner()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.isPublished == false
+      );
+      allow update: if isAdmin() || (
+        isPartner()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.isPublished == false
+        && request.resource.data.approvalStatus == 'pending'
+      );
+      allow delete: if isAdmin() || (
+        isPartner()
+        && resource.data.ownerId == request.auth.uid
+        && resource.data.approvalStatus != 'approved'
+      );
     }
 
     match /carCategories/{categoryId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    match /partnerDocumentTypes/{typeId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /partnerVerifications/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow create, update: if isAdmin() || (
+        signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.ownerId == userId
+        && request.resource.data.status in ['in_progress', 'submitted']
+        && request.resource.data.documents is map
+        && request.resource.data.keys().hasOnly([
+          'ownerId', 'documents', 'status', 'updatedAt', 'submittedAt'
+        ])
+      );
+      allow delete: if isAdmin();
     }
 
     match /paymentMethods/{methodId} {

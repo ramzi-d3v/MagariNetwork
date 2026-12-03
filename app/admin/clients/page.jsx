@@ -2,14 +2,17 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { CarFront, CheckCircle2, CircleDollarSign, UsersRound } from "lucide-react"
 import { useAuth } from "@/firebase/AuthContext"
-import { getAllDocuments } from "@/firebase/databaseOperations"
+import { getAllDocuments, updateDocument } from "@/firebase/databaseOperations"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { toast } from "sonner"
 import { formatTSh } from "@/lib/currency"
 import { isDateWithinRange } from "@/lib/date-range"
+import AdminStatCard from "@/components/AdminStatCard"
 import DateRangePicker from "@/components/DateRangePicker"
 
 export default function AdminClientsPage() {
@@ -61,9 +64,42 @@ export default function AdminClientsPage() {
     return matchesStatus
   })
 
+  const handleRoleChange = async (client, nextRole) => {
+    const docId = client.id || client.uid || client.userId
+    if (!docId) return
+    const result = await updateDocument("users", docId, {
+      role: nextRole,
+      roles: [nextRole],
+      isAdmin: nextRole === "admin",
+      isActive: true,
+    })
+    if (!result.success) {
+      toast.error("Could not update user role.")
+      return
+    }
+    setClients((prev) =>
+      prev.map((item) =>
+        (item.id || item.uid) === docId
+          ? { ...item, role: nextRole, roles: [nextRole], isAdmin: nextRole === "admin", isActive: true }
+          : item,
+      ),
+    )
+    toast.success(`Role updated to ${nextRole}`)
+  }
+
   if (isFetchingAuthUser || loading) {
     return <div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-gray-800" /></div>
   }
+
+  const totalPaid = clients.reduce((sum, client) => sum + Number(client.totalSpent || 0), 0)
+  const totalRentedClients = clients.filter((client) => client.rentedCount > 0).length
+  const totalReturnedClients = clients.filter((client) => client.returnedCount > 0).length
+  const clientStats = [
+    { label: "Total clients", value: clients.length, detail: "Registered customers", icon: UsersRound },
+    { label: "Active renters", value: totalRentedClients, detail: "Currently renting a car", icon: CarFront },
+    { label: "Returned", value: totalReturnedClients, detail: "Completed past rentals", icon: CheckCircle2 },
+    { label: "Total paid", value: formatTSh(totalPaid), detail: "Paid across all clients", icon: CircleDollarSign },
+  ]
 
   return (
     <div className="min-h-full bg-[#f8faf7] p-4 md:p-8">
@@ -75,6 +111,12 @@ export default function AdminClientsPage() {
           </div>
           <Button variant="outline" onClick={() => router.push("/admin")}>← Dashboard</Button>
         </div>
+
+        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {clientStats.map((stat) => (
+            <AdminStatCard key={stat.label} {...stat} />
+          ))}
+        </section>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <Input placeholder="Search by name, email, phone…" value={search} onChange={e => setSearch(e.target.value)} className="max-w-sm" />
@@ -127,7 +169,22 @@ export default function AdminClientsPage() {
                         <td className="px-3 py-2.5 font-medium">{formatTSh(client.totalSpent)}</td>
                         <td className="px-3 py-2.5">{client.rentedCount}</td>
                         <td className="px-3 py-2.5">{client.returnedCount}</td>
-                        <td className="px-3 py-2.5"><Badge className="capitalize bg-muted text-muted-foreground">{client.role || "customer"}</Badge></td>
+                        <td className="px-3 py-2.5">
+                          <Select
+                            value={client.isAdmin ? "admin" : (client.role || "customer")}
+                            onValueChange={(nextRole) => handleRoleChange(client, nextRole)}
+                            disabled={clientUserId === authUser?.uid}
+                          >
+                            <SelectTrigger className="h-7 w-28 text-xs capitalize">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="customer">Customer</SelectItem>
+                              <SelectItem value="partner">Partner</SelectItem>
+                              <SelectItem value="admin">Admin</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </td>
                       </tr>
                     )
                   })}

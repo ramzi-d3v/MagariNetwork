@@ -66,8 +66,9 @@ export function AuthProvider({ children }) {
       : (userData.role ? [userData.role] : ["customer"])
     const primaryRole = userData.role || userRoles[0] || "customer"
     const isCustomer = primaryRole === "customer" || userRoles.includes("customer")
+    const isPartnerRole = primaryRole === "partner" || userRoles.includes("partner")
     const isSuspended = userData.status === "suspended" || userData.status === "blocked"
-    const isAutoActive = !isSuspended && (Boolean(userData.isAdmin) || isCustomer)
+    const isAutoActive = !isSuspended && (Boolean(userData.isAdmin) || isCustomer || isPartnerRole)
 
     return {
       uid: firebaseUser.uid,
@@ -259,6 +260,14 @@ export function AuthProvider({ children }) {
     authUser?.role === "super_admin"
   )
 
+  const isPartner = () => Boolean(
+    authUser &&
+    authUser.isActive !== false &&
+    authUser.status !== "suspended" &&
+    authUser.status !== "blocked" &&
+    (authUser.role === "partner" || authUser.roles?.includes("partner"))
+  )
+
   // Auth state listener with real-time user doc sync
   useEffect(() => {
     if (!auth) { setIsFetchingAuthUser(false); return }
@@ -310,6 +319,7 @@ export function AuthProvider({ children }) {
     signOut: logout,
     resetPassword,
     isAdmin,
+    isPartner,
     setError,
     getFriendlyAuthErrorMessage,
   }

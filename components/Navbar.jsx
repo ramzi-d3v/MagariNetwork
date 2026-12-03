@@ -11,12 +11,13 @@ export default function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
   const isHome = pathname === "/";
-  const { authUser, isFetchingAuthUser, isAdmin, logout } = useAuth();
+  const { authUser, isFetchingAuthUser, isAdmin, isPartner, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const accountMenuRef = useRef(null);
   const isAdminUser = authUser ? isAdmin() : false;
+  const isPartnerUser = authUser ? isPartner() : false;
   const navLinks = [
     { href: "/", label: "Home" },
     { href: "/Explore", label: "Explore Cars" },
@@ -150,6 +151,16 @@ export default function Navbar() {
                       >
                         <LayoutDashboard className="size-4" />
                         Admin dashboard
+                      </Link>
+                    )}
+                    {isPartnerUser && !isAdminUser && (
+                      <Link
+                        href="/partner"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100"
+                      >
+                        <LayoutDashboard className="size-4" />
+                        Partner dashboard
                       </Link>
                     )}
                     <button
