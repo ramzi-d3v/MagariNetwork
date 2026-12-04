@@ -1,19 +1,44 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
 import { ChevronDown, Search } from "lucide-react"
 import heroImage from "@/assets/hero.png"
 import { usePublishedCars } from "@/lib/usePublishedCars"
+import { getCarPricing } from "@/lib/car-pricing"
+import { formatTSh } from "@/lib/currency"
 
-const transmissionOptions = ["All transmissions", "Automatic", "Manual"]
-const budgetOptions = [
-  { label: "Any daily rate", value: "" },
-  { label: "Up to TSh 50 / day", value: "50" },
-  { label: "Up to TSh 100 / day", value: "100" },
-  { label: "Up to TSh 200 / day", value: "200" },
-]
+function buildDynamicBudgetOptions(cars) {
+  const prices = cars
+    .map((car) => getCarPricing(car).pricePerDay)
+    .filter((price) => Number.isFinite(price) && price > 0)
+    .sort((a, b) => a - b)
+
+  if (!prices.length) {
+    return [{ label: "Any daily rate", value: "" }]
+  }
+
+  const min = prices[0]
+  const max = prices[prices.length - 1]
+  const step = max >= 50000 ? 10000 : 5000
+  const roundUp = (value) => Math.ceil(value / step) * step
+
+  const rawPoints = [
+    roundUp(min + (max - min) * 0.25),
+    roundUp(min + (max - min) * 0.55),
+    roundUp(max),
+  ]
+  const uniquePoints = [...new Set(rawPoints)].filter((point) => point > 0).sort((a, b) => a - b)
+
+  return [
+    { label: "Any daily rate", value: "" },
+    ...uniquePoints.map((amount) => ({
+      label: `Up to ${formatTSh(amount)} / day`,
+      value: String(amount),
+    })),
+  ]
+}
 
 function FilterSelect({ label, value, options, onChange }) {
   return (
@@ -38,21 +63,38 @@ function FilterSelect({ label, value, options, onChange }) {
 export default function Hero() {
   const router = useRouter()
   const { cars, error } = usePublishedCars()
-  const categories = [...new Map(
-    cars.filter((car) => car.categoryId && car.categoryName)
-      .map((car) => [car.categoryId, { id: car.categoryId, name: car.categoryName }])
-  ).values()].sort((a, b) => a.name.localeCompare(b.name))
-  const [categoryId, setCategoryId] = useState("")
+  const categories = useMemo(() => [...new Map(
+    cars.filter((car) => car.categoryName)
+      .map((car) => [car.categoryName.toLowerCase(), { id: car.categoryId || car.categoryName, name: car.categoryName }])
+  ).values()].sort((a, b) => a.name.localeCompare(b.name)), [cars])
+
+  const transmissionOptions = useMemo(() => {
+    const distinct = [...new Set(
+      cars.map((car) => String(car.transmission || "").trim().toLowerCase()).filter(Boolean)
+    )]
+    const values = distinct.length ? distinct : ["automatic", "manual"]
+    return [
+      { label: "All transmissions", value: "" },
+      ...values.sort().map((value) => ({
+        label: value.charAt(0).toUpperCase() + value.slice(1),
+        value,
+      })),
+    ]
+  }, [cars])
+
+  const budgetOptions = useMemo(() => buildDynamicBudgetOptions(cars), [cars])
+
+  const [categoryName, setCategoryName] = useState("")
   const [transmission, setTransmission] = useState("")
   const [maxPrice, setMaxPrice] = useState("")
 
   const searchFleet = (overrides = {}) => {
-    const selectedCategory = overrides.categoryId ?? categoryId
+    const selectedCategory = overrides.category ?? categoryName
     const selectedTransmission = overrides.transmission ?? transmission
     const selectedPrice = overrides.maxPrice ?? maxPrice
     const params = new URLSearchParams()
 
-    if (selectedCategory) params.set("categoryId", selectedCategory)
+    if (selectedCategory) params.set("category", selectedCategory)
     if (selectedTransmission) params.set("transmission", selectedTransmission)
     if (selectedPrice) params.set("maxPrice", selectedPrice)
 
@@ -61,7 +103,7 @@ export default function Hero() {
 
   const categoryOptions = [
     { label: "All categories", value: "" },
-    ...categories.map((category) => ({ label: category.name, value: category.id })),
+    ...categories.map((category) => ({ label: category.name, value: category.name })),
   ]
 
   return (
@@ -78,7 +120,7 @@ export default function Hero() {
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.55, delay: 0.15, ease: "easeOut" }}
-              className="text-3xl font-semibold tracking-tight text-neutral-950 sm:text-4xl"
+              className="font-display text-3xl font-semibold tracking-tight text-neutral-950 sm:text-4xl lg:text-[2.75rem]"
             >
               Find the right car for every journey.
             </motion.h1>
@@ -103,18 +145,15 @@ export default function Hero() {
           >
             <FilterSelect
               label="Car category"
-              value={categoryId}
+              value={categoryName}
               options={categoryOptions}
-              onChange={setCategoryId}
+              onChange={setCategoryName}
             />
             <div className="hidden h-8 w-px bg-neutral-200 sm:block" />
             <FilterSelect
               label="Transmission"
               value={transmission}
-              options={transmissionOptions.map((option) => ({
-                label: option,
-                value: option === "All transmissions" ? "" : option.toLowerCase(),
-              }))}
+              options={transmissionOptions}
               onChange={setTransmission}
             />
             <div className="hidden h-8 w-px bg-neutral-200 sm:block" />
@@ -144,8 +183,8 @@ export default function Hero() {
                   key={category.id}
                   type="button"
                   onClick={() => {
-                    setCategoryId(category.id)
-                    searchFleet({ categoryId: category.id })
+                    setCategoryName(category.name)
+                    searchFleet({ category: category.name })
                   }}
                   className="transition-colors hover:text-neutral-950 hover:underline"
                 >

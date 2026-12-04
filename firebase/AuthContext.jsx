@@ -88,7 +88,7 @@ export function AuthProvider({ children }) {
   }
 
   // Google Sign-In
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (additionalData = {}) => {
     try {
       setError(null)
       setIsFetchingAuthUser(true)
@@ -107,6 +107,7 @@ export function AuthProvider({ children }) {
         userData = userSnap.data()
       } else {
         const nameParts = firebaseUser.displayName?.split(" ") || []
+        const assignedRole = additionalData.role === "partner" ? "partner" : "customer"
         userData = {
           userId: firebaseUser.uid,
           email: firebaseUser.email || "",
@@ -114,8 +115,8 @@ export function AuthProvider({ children }) {
           firstName: nameParts[0] || "",
           lastName: nameParts.slice(1).join(" ") || "",
           profilePicture: firebaseUser.photoURL || "",
-          role: "customer",
-          roles: ["customer"],
+          role: assignedRole,
+          roles: [assignedRole],
           isAdmin: false,
           isActive: true,
           status: "approved",

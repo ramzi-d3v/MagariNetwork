@@ -33,7 +33,7 @@ export function AboutSection() {
     <section aria-labelledby="about-heading" className="bg-white mt-20">
       <div className="grid gap-5 bg-white sm:grid-cols-[180px_1fr] sm:gap-8">
         <p className="pl-2 pt-2 text-xs leading-5 text-neutral-500 sm:text-sm">About Magari Network</p>
-        <h1 id="about-heading" className="m-0 text-3xl font-normal leading-tight tracking-tight sm:text-4xl lg:text-5xl">
+        <h1 id="about-heading" className="font-display m-0 text-3xl font-normal leading-tight tracking-tight sm:text-4xl lg:text-5xl">
           Find a dependable ride for every plan, from everyday city trips to your next big adventure.
         </h1>
       </div>
@@ -66,7 +66,7 @@ export function AboutSection() {
             <div className="absolute inset-0 flex items-center justify-center text-neutral-400"><CarFront size={64} strokeWidth={1.2} /></div>
           )}
           <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/55" />
-          <h2 className="absolute left-5 top-5 text-xl font-medium text-white sm:text-2xl">{featuredCar ? "Featured car" : "Our fleet"}</h2>
+          <h2 className="font-display absolute left-5 top-5 text-xl font-medium text-white sm:text-2xl">{featuredCar ? "Featured car" : "Our fleet"}</h2>
           {featuredCar && (
             <p className="absolute bottom-5 left-5 right-5 text-lg font-medium text-white sm:text-xl">
               {title}

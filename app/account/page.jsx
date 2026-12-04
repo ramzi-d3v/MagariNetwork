@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { FileText, Receipt } from "lucide-react"
+import { Camera, FileText, Loader2, Receipt } from "lucide-react"
 import { useAuth } from "@/firebase/AuthContext"
-import { getMultipleDocsByFieldNames, getSingleDocument } from "@/firebase/databaseOperations"
+import { getMultipleDocsByFieldNames, getSingleDocument, updateDocument } from "@/firebase/databaseOperations"
+import { uploadImageToCloudinary } from "@/lib/cloudinary-upload"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -45,6 +47,7 @@ export default function AccountPage() {
   const [viewedUserId, setViewedUserId] = useState("")
   const [viewedUserLoading, setViewedUserLoading] = useState(false)
   const [profileError, setProfileError] = useState(false)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const canViewClientAccounts = Boolean(authUser && isAdmin())
   const viewingOtherAccount = Boolean(
     searchParamsReady &&
@@ -141,16 +144,59 @@ export default function AccountPage() {
   const activeRentals = rentals.filter((rental) => !["completed", "cancelled"].includes(rental.status))
   const rentalHistory = rentals.filter((rental) => ["completed", "cancelled"].includes(rental.status))
 
+  const handleAvatarUpload = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file || !authUser?.uid || viewingOtherAccount) return
+
+    setUploadingAvatar(true)
+    try {
+      const result = await uploadImageToCloudinary(file, { folder: "magari-avatars" })
+      const updateResult = await updateDocument("users", authUser.uid, { profilePicture: result.secure_url })
+      if (!updateResult.success) {
+        throw updateResult.error || new Error("Could not save profile photo.")
+      }
+      toast.success("Profile photo updated")
+    } catch (uploadError) {
+      console.error("[Account] Profile photo upload failed:", uploadError)
+      toast.error(uploadError.message || "Could not upload profile photo.")
+    } finally {
+      setUploadingAvatar(false)
+    }
+  }
+
   return (
     <main className="min-h-screen bg-gray-50 p-4 md:p-8">
       <div className="mx-auto max-w-6xl space-y-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className="flex size-14 items-center justify-center overflow-hidden rounded-full bg-gray-200">
-                {profileUser.profilePicture
-                  ? <img src={profileUser.profilePicture} alt="Avatar" className="size-full object-cover" />
-                  : <span className="text-2xl font-bold text-gray-500">{profileUser.displayName?.[0]?.toUpperCase() || "?"}</span>}
+              <div className="relative">
+                <div className="flex size-14 items-center justify-center overflow-hidden rounded-full bg-gray-200">
+                  {profileUser.profilePicture
+                    ? <img src={profileUser.profilePicture} alt="Avatar" className="size-full object-cover" />
+                    : <span className="text-2xl font-bold text-gray-500">{profileUser.displayName?.[0]?.toUpperCase() || "?"}</span>}
+                </div>
+                {!viewingOtherAccount && (
+                  <label
+                    htmlFor="account-avatar-upload"
+                    aria-label="Upload profile photo"
+                    aria-disabled={uploadingAvatar}
+                    className={`absolute -bottom-1 -right-1 flex size-6 items-center justify-center rounded-full border bg-white text-gray-700 shadow-sm transition-colors ${
+                      uploadingAvatar ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-gray-100"
+                    }`}
+                  >
+                    {uploadingAvatar ? <Loader2 className="size-3.5 animate-spin" /> : <Camera className="size-3.5" />}
+                    <input
+                      id="account-avatar-upload"
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      disabled={uploadingAvatar}
+                      onChange={handleAvatarUpload}
+                    />
+                  </label>
+                )}
               </div>
               <div>
                 <CardTitle>{profileUser.displayName || (viewingOtherAccount ? "Client account" : "My account")}</CardTitle>

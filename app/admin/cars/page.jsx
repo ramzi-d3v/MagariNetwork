@@ -22,6 +22,8 @@ import { collection, onSnapshot, query } from "firebase/firestore"
 import { useAuth } from "@/firebase/AuthContext"
 import { db } from "@/firebase/firebaseInit"
 import { createDocument, deleteDocument, updateDocument } from "@/firebase/databaseOperations"
+import { uploadImageToCloudinary } from "@/lib/cloudinary-upload"
+import { sendEmailNotification } from "@/lib/email/client"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -49,7 +51,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
-import { getCarPricing, getCarSlug, MAX_CAR_IMAGES } from "@/lib/car-pricing"
+import { getCarPricing, getCarSlug, getPartnerCommissionBreakdown, MAX_CAR_IMAGES, PARTNER_COMMISSION_PERCENT } from "@/lib/car-pricing"
 import { isDateWithinRange } from "@/lib/date-range"
 import { formatTSh } from "@/lib/currency"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -240,28 +242,11 @@ export default function AdminCarsPage() {
       setError("Add the previous photo slot first.")
       return
     }
-    if (!file.type.startsWith("image/")) {
-      setError("Choose image files only.")
-      return
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Each image must be 10 MB or smaller.")
-      return
-    }
 
     setUploadingImage(true)
     setError("")
     try {
-      const body = new FormData()
-      body.append("file", file)
-      const response = await fetch("/api/cloudinary/upload", {
-        method: "POST",
-        body,
-      })
-      const result = await response.json()
-      if (!response.ok || !result.secure_url) {
-        throw new Error(result.error || "Cloudinary upload failed.")
-      }
+      const result = await uploadImageToCloudinary(file, { folder: "magari-cars" })
       if (setCarImage(slotIndex, result.secure_url)) toast.success("Image uploaded")
     } catch (uploadError) {
       console.error("[AdminFleet] Cloudinary image upload failed:", uploadError)
@@ -299,6 +284,12 @@ export default function AdminCarsPage() {
       toast.error("Could not approve this car listing.")
       return
     }
+    sendEmailNotification({
+      type: "car_reviewed",
+      status: "approved",
+      ownerEmail: car.ownerEmail,
+      carTitle: `${car.brand || ""} ${car.model || ""}`.trim(),
+    })
     toast.success("Car approved and published to website")
   }
 
@@ -315,6 +306,13 @@ export default function AdminCarsPage() {
       setIsRejecting(false)
       return
     }
+    sendEmailNotification({
+      type: "car_reviewed",
+      status: "rejected",
+      ownerEmail: rejectCar.ownerEmail,
+      carTitle: `${rejectCar.brand || ""} ${rejectCar.model || ""}`.trim(),
+      rejectionReason: rejectionReason.trim(),
+    })
     toast.success("Car listing rejected")
     setRejectCar(null)
     setRejectionReason("")
@@ -417,7 +415,7 @@ export default function AdminCarsPage() {
                       <tr key={car.id} className="align-top transition-colors hover:bg-muted/30">
                         <td className="px-3 py-2.5"><div className="flex items-center gap-2">{car.image ? <img src={car.image} alt={`${car.brand} ${car.model || ""}`} className="size-8 shrink-0 rounded bg-muted object-cover" onError={(event) => { event.currentTarget.style.display = "none" }} /> : <span className="flex size-8 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><CarFront className="size-4" /></span>}<div className="min-w-0"><p className="truncate font-medium">{car.brand} {car.model}</p>{car.categoryName && <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{car.categoryName}</p>}{car.ownerName && <p className="mt-0.5 truncate text-[11px] text-[#55713e]">Partner: {car.ownerName}</p>}</div></div></td>
                         <td className="px-3 py-2.5 text-muted-foreground">{[car.year, car.transmission, car.fuel, car.seats ? `${car.seats} seats` : ""].filter(Boolean).join(" · ") || "—"}</td>
-                        <td className="px-3 py-2.5"><p className="font-medium">{formatTSh(getCarPricing(car).pricePerDay)}<span className="font-normal text-muted-foreground"> / day</span></p>{getCarPricing(car).hasDiscount && <p className="text-[11px] text-muted-foreground">{getCarPricing(car).discountPercent}% off</p>}</td>
+                        <td className="px-3 py-2.5"><p className="font-medium">{formatTSh(getCarPricing(car).pricePerDay)}<span className="font-normal text-muted-foreground"> / day</span></p>{getCarPricing(car).hasDiscount && <p className="text-[11px] text-muted-foreground">{getCarPricing(car).discountPercent}% off</p>}{car.ownerId && <p className="mt-0.5 text-[11px] text-[#55713e]">{car.commissionRate ?? PARTNER_COMMISSION_PERCENT}% fee · Net {formatTSh(getPartnerCommissionBreakdown(car).partnerNet)}</p>}</td>
                         <td className="px-3 py-2.5">
                           {car.approvalStatus === "pending" ? (
                             <Badge className="bg-amber-100 text-amber-800">Pending approval</Badge>

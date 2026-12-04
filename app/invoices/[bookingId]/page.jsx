@@ -107,13 +107,26 @@ export default function InvoicePage() {
   })
 
   return (
-    <main className={`min-h-screen px-4 py-8 text-[#171717] print:bg-white print:py-0 ${paid ? "bg-[#f0f5eb]" : "bg-[#f2f4f8]"}`}>
+    <main className={`min-h-screen px-4 py-8 text-[#171717] print:min-h-0 print:bg-white print:p-0 ${paid ? "bg-[#f0f5eb]" : "bg-[#f2f4f8]"}`}>
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4;
+            margin: 14mm;
+          }
+          body {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            background: #ffffff !important;
+          }
+        }
+      `}</style>
       <div className="mx-auto mb-5 flex w-full max-w-[735px] items-center justify-between print:hidden">
         <Button asChild variant="ghost" size="sm"><Link href={backHref}><ArrowLeft className="size-4" /> Back</Link></Button>
         <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="size-4" /> Print {paid ? "receipt" : "invoice"}</Button>
       </div>
 
-      <article aria-label={paid ? "Paid rental invoice and receipt" : "Rental invoice"} className="mx-auto min-h-[967px] w-full max-w-[735px] px-2 pb-[74px] pt-8 font-['Courier_New',Courier,monospace] sm:px-[84px] sm:pt-[56px] print:px-[84px] print:pt-[56px]">
+      <article aria-label={paid ? "Paid rental invoice and receipt" : "Rental invoice"} className="mx-auto min-h-[967px] w-full max-w-[735px] bg-white px-4 pb-[74px] pt-8 font-['Courier_New',Courier,monospace] shadow-xs sm:px-[72px] sm:pt-[56px] print:min-h-0 print:max-w-none print:px-0 print:pb-0 print:pt-0 print:shadow-none">
         <header className="flex items-start justify-between">
           <div aria-label="Magari Network" className="flex h-12 w-12 items-center justify-center bg-[#141414] font-sans text-[16px] font-bold text-white">M.</div>
           <div className="text-right text-[14px] leading-[21px]">
@@ -128,6 +141,7 @@ export default function InvoicePage() {
             <address className="mt-[17px] text-[14px] not-italic leading-[21px] text-[#888]">
               <p>{rental.userName || authUser.displayName || "Customer"}</p>
               {rental.userEmail && <p>{rental.userEmail}</p>}
+              {rental.phoneNumber && <p>{rental.phoneNumber}</p>}
             </address>
           </div>
           <div className="text-right">
@@ -138,8 +152,8 @@ export default function InvoicePage() {
           </div>
         </section>
 
-        <section aria-label="Invoice charges" className="mt-[57px]">
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-[132px_1fr] sm:gap-[24px]">
+        <section aria-label="Invoice charges" className="mt-[48px] break-inside-avoid">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-[132px_1fr] sm:gap-[24px] print:grid-cols-[132px_1fr] print:gap-[24px]">
             <div>
               <h2 className="text-[16px] font-normal leading-[22px]">INVOICE DATE</h2>
               <p className="mt-[17px] text-[14px] leading-[21px] text-[#888]">{formatInvoiceDate(invoiceDate)}</p>
@@ -147,10 +161,10 @@ export default function InvoicePage() {
             <div className="min-w-0">
               <table className="w-full table-fixed border-collapse text-[14px]">
                 <colgroup>
-                  <col className="w-[45%]" />
+                  <col className="w-[40%]" />
                   <col className="w-[22%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[20%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[26%]" />
                 </colgroup>
                 <thead>
                   <tr className="text-[16px] leading-[22px]">
@@ -163,7 +177,7 @@ export default function InvoicePage() {
                 <tbody className="text-[#888]">
                   <tr className="h-[42px] align-top leading-[21px]">
                     <td className="pr-1">{rental.carBrand || "Rental vehicle"}</td>
-                    <td className="text-center">{formatTSh(dailyRate)}</td>
+                    <td className="whitespace-nowrap text-center">{formatTSh(dailyRate)}</td>
                     <td className="text-center">{duration}</td>
                     <td className="whitespace-nowrap text-right">{formatTSh(rental.totalCost)}</td>
                   </tr>

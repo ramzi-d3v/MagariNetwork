@@ -24,7 +24,7 @@ const navigation = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/cars", label: "Fleet", icon: CarFront },
   { href: "/admin/bookings", label: "Rentals", icon: CalendarDays },
-  { href: "/admin/clients", label: "Clients", icon: UsersRound },
+  { href: "/admin/clients", label: "Clients & Partners", icon: UsersRound },
   { href: "/admin/settings", label: "Settings", icon: Settings2 },
 ]
 
@@ -351,12 +351,12 @@ export default function AdminLayout({ children }) {
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="min-h-screen bg-[#f8faf7] md:flex">
+      <div className="min-h-screen bg-[#eef2ea] md:flex md:h-screen md:overflow-hidden md:p-2.5 md:gap-2.5">
         {/* Desktop Sider */}
         <aside
           aria-label="Sidebar"
           className={cn(
-            "hidden shrink-0 flex-col border-r border-border/60 bg-white/95 transition-[width] duration-200 ease-out md:sticky md:top-0 md:flex md:h-screen",
+            "hidden shrink-0 flex-col rounded-2xl border border-white/60 bg-white/80 backdrop-blur-xs transition-[width] duration-200 ease-out md:flex md:h-full",
             collapsed ? "md:w-[68px]" : "md:w-[232px]"
           )}
         >
@@ -396,9 +396,9 @@ export default function AdminLayout({ children }) {
         </dialog>
 
         {/* Main Workspace Shell */}
-        <main className="min-w-0 flex-1 md:h-screen md:overflow-y-auto">
+        <main className="min-w-0 flex-1 bg-[#f8faf7] md:h-full md:overflow-y-auto md:rounded-2xl md:border md:border-border/60 md:shadow-xs">
           <div className="min-h-full">
-            <header className="sticky top-0 z-20 flex h-13 items-center justify-between gap-3 border-b border-border/60 bg-[#f8faf7]/85 px-4 backdrop-blur-md md:px-8">
+            <header className="sticky top-0 z-20 flex h-13 items-center justify-between gap-3 border-b border-border/60 bg-[#f8faf7]/90 px-4 backdrop-blur-md md:px-8">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"

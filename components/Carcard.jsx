@@ -46,16 +46,16 @@ function Carcard({ car, className = "" }) {
           {car.fuel && <span className="flex items-center gap-1 rounded-full bg-muted px-2.5 py-1"><Fuel className="size-3.5" />{car.fuel}</span>}
         </div>
 
-        <div className="mt-auto flex items-end justify-between gap-3 border-t pt-3">
-          <div>
-            <p className="flex items-baseline gap-1.5 whitespace-nowrap">
-              <span className="text-xl font-semibold">{formatTSh(pricePerDay)}</span>
-              <span className="text-xs text-muted-foreground">/ day</span>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <div className="min-w-0">
+            <p className="flex items-baseline gap-1 whitespace-nowrap">
+              <span className="text-base font-semibold sm:text-lg">{formatTSh(pricePerDay)}</span>
+              <span className="text-[11px] text-muted-foreground">/ day</span>
             </p>
-            {hasDiscount && <p className="text-xs text-muted-foreground line-through">{formatTSh(originalPrice)}</p>}
+            {hasDiscount && <p className="text-[11px] text-muted-foreground line-through">{formatTSh(originalPrice)}</p>}
           </div>
-          <Button asChild size="sm" className="gap-2">
-            <Link href={carHref}>View details <ArrowRight className="size-4" /></Link>
+          <Button asChild size="sm" className="h-8 shrink-0 gap-1.5 px-3 text-xs">
+            <Link href={carHref}>View <ArrowRight className="size-3.5" /></Link>
           </Button>
         </div>
       </div>

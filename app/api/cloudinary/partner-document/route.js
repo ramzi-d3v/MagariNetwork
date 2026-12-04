@@ -85,6 +85,8 @@ export async function POST(request) {
     const incoming = await request.formData()
     const file = incoming.get("file")
     const documentTypeId = incoming.get("documentTypeId")
+    const rawSide = incoming.get("side")
+    const side = ["front", "back", "left", "right"].includes(rawSide) ? rawSide : ""
 
     if (!file || typeof file === "string") {
       return NextResponse.json({ error: "Choose a document file." }, { status: 400 })
@@ -92,16 +94,18 @@ export async function POST(request) {
     if (typeof documentTypeId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(documentTypeId)) {
       return NextResponse.json({ error: "Choose a valid document type." }, { status: 400 })
     }
-    const documentTypeResponse = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/partnerDocumentTypes/${encodeURIComponent(documentTypeId)}`,
-      { headers: { Authorization: `Bearer ${partner.token}` }, cache: "no-store" },
-    )
-    if (!documentTypeResponse.ok) {
-      return NextResponse.json({ error: "This document type is no longer available." }, { status: 400 })
-    }
-    const documentTypeResult = await documentTypeResponse.json()
-    if (!documentTypeResult.fields?.name?.stringValue || documentTypeResult.fields?.isActive?.booleanValue === false) {
-      return NextResponse.json({ error: "This document type is no longer required." }, { status: 400 })
+    if (documentTypeId !== "selfie") {
+      const documentTypeResponse = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/partnerDocumentTypes/${encodeURIComponent(documentTypeId)}`,
+        { headers: { Authorization: `Bearer ${partner.token}` }, cache: "no-store" },
+      )
+      if (!documentTypeResponse.ok) {
+        return NextResponse.json({ error: "This document type is no longer available." }, { status: 400 })
+      }
+      const documentTypeResult = await documentTypeResponse.json()
+      if (!documentTypeResult.fields?.name?.stringValue || documentTypeResult.fields?.isActive?.booleanValue === false) {
+        return NextResponse.json({ error: "This document type is no longer required." }, { status: 400 })
+      }
     }
     const fileType = ALLOWED_TYPES[file.type]
     if (!fileType) {
@@ -113,7 +117,7 @@ export async function POST(request) {
 
     const timestamp = Math.floor(Date.now() / 1000)
     const folder = `magari-partner-documents/${partner.uid}`
-    const publicId = `${documentTypeId}.${fileType.extension}`
+    const publicId = side ? `${documentTypeId}-${side}.${fileType.extension}` : `${documentTypeId}.${fileType.extension}`
     const parameters = {
       access_mode: "authenticated",
       folder,

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   AlertCircle,
   CarFront,
@@ -13,14 +13,19 @@ import {
   Plus,
   ScanEye,
   Search,
+  Send,
   Trash2,
   XCircle,
 } from "lucide-react"
-import { collection, onSnapshot, query, where } from "firebase/firestore"
+import { collection, doc, onSnapshot, query, where } from "firebase/firestore"
 import { useAuth } from "@/firebase/AuthContext"
 import { db } from "@/firebase/firebaseInit"
 import { createDocument, deleteDocument, updateDocument } from "@/firebase/databaseOperations"
+import { uploadImageToCloudinary } from "@/lib/cloudinary-upload"
+import { sendEmailNotification } from "@/lib/email/client"
+import { PARTNER_DOCUMENT_VERIFICATION_ENABLED } from "@/lib/feature-flags"
 import AdminStatCard from "@/components/AdminStatCard"
+import PartnerVerificationGate from "@/components/PartnerVerificationGate"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -45,7 +50,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { getCarImages, getCarPricing, getCarSlug, MAX_CAR_IMAGES } from "@/lib/car-pricing"
+import { getCarImages, getCarPricing, getCarSlug, getPartnerCommissionBreakdown, MAX_CAR_IMAGES, PARTNER_COMMISSION_PERCENT } from "@/lib/car-pricing"
 import { formatTSh } from "@/lib/currency"
 import CarImageGalleryEditor from "@/components/CarImageGalleryEditor"
 import { toast } from "sonner"
@@ -65,11 +70,15 @@ const EMPTY_CAR = {
   image: "",
   images: [],
   description: "",
+  commissionAccepted: false,
 }
 
 function getApprovalMeta(car) {
   if (car.approvalStatus === "approved" || car.isPublished === true) {
     return { label: "Approved & live", className: "bg-[#e8f1e2] text-[#55713e]" }
+  }
+  if (car.approvalStatus === "draft") {
+    return { label: "Draft", className: "bg-slate-100 text-slate-700" }
   }
   if (car.approvalStatus === "rejected") {
     return { label: "Rejected", className: "bg-red-100 text-red-700" }
@@ -79,9 +88,12 @@ function getApprovalMeta(car) {
 
 export default function PartnerDashboardPage() {
   const router = useRouter()
-  const { authUser, isFetchingAuthUser } = useAuth()
+  const searchParams = useSearchParams()
+  const { authUser, isFetchingAuthUser, isAdmin } = useAuth()
   const [cars, setCars] = useState([])
   const [categories, setCategories] = useState([])
+  const [kycVerification, setKycVerification] = useState(null)
+  const [kycPageOpen, setKycPageOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(EMPTY_CAR)
   const [editId, setEditId] = useState(null)
@@ -116,6 +128,23 @@ export default function PartnerDashboardPage() {
     })
   }, [authUser])
 
+  useEffect(() => {
+    if (searchParams.get("kyc") === "1") {
+      setKycPageOpen(true)
+    }
+  }, [searchParams])
+
+  useEffect(() => {
+    if (!authUser || !db) return
+    return onSnapshot(doc(db, "partnerVerifications", authUser.uid), (snapshot) => {
+      setKycVerification(snapshot.exists() ? snapshot.data() : null)
+    })
+  }, [authUser])
+
+  const kycRequired = PARTNER_DOCUMENT_VERIFICATION_ENABLED && !isAdmin()
+  const kycStatus = kycVerification?.status || "not_submitted"
+  const isKycApproved = !kycRequired || kycStatus === "approved"
+
   const filteredCars = useMemo(() => {
     return cars.filter((car) => {
       const matchesSearch = !search || `${car.brand || ""} ${car.model || ""}`.toLowerCase().includes(search.toLowerCase())
@@ -126,8 +155,9 @@ export default function PartnerDashboardPage() {
   }, [cars, search, filter])
 
   const approvedCount = cars.filter((car) => car.approvalStatus === "approved" || car.isPublished === true).length
+  const draftCount = cars.filter((car) => car.approvalStatus === "draft").length
   const rejectedCount = cars.filter((car) => car.approvalStatus === "rejected").length
-  const pendingCount = cars.length - approvedCount - rejectedCount
+  const pendingCount = cars.length - approvedCount - draftCount - rejectedCount
 
   const stats = [
     { label: "My listings", value: cars.length, detail: "Total submitted vehicles", icon: CarFront },
@@ -140,7 +170,7 @@ export default function PartnerDashboardPage() {
     setError("")
     setEditId(car?.id || null)
     const images = getCarImages(car)
-    setForm(car ? { ...EMPTY_CAR, ...car, images, image: images[0] || "" } : { ...EMPTY_CAR })
+    setForm(car ? { ...EMPTY_CAR, ...car, images, image: images[0] || "", commissionAccepted: Boolean(car.commissionAccepted) } : { ...EMPTY_CAR })
     setDialogOpen(true)
   }
 
@@ -175,25 +205,11 @@ export default function PartnerDashboardPage() {
       setError("Add the previous photo slot first.")
       return
     }
-    if (!file.type.startsWith("image/")) {
-      setError("Choose image files only.")
-      return
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Each image must be 10 MB or smaller.")
-      return
-    }
 
     setUploadingImage(true)
     setError("")
     try {
-      const body = new FormData()
-      body.append("file", file)
-      const response = await fetch("/api/cloudinary/upload", { method: "POST", body })
-      const result = await response.json()
-      if (!response.ok || !result.secure_url) {
-        throw new Error(result.error || "Cloudinary upload failed.")
-      }
+      const result = await uploadImageToCloudinary(file, { folder: "magari-cars" })
       if (setCarImage(slotIndex, result.secure_url)) toast.success("Image uploaded")
     } catch (uploadError) {
       console.error("[PartnerDashboard] Image upload failed:", uploadError)
@@ -205,23 +221,50 @@ export default function PartnerDashboardPage() {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
+    const images = getCarImages(form)
+    const parsedYear = Number(form.year)
+    const maxYear = new Date().getFullYear() + 1
+
     if (uploadingImage) {
       setError("Please wait for the image upload to finish.")
       return
     }
-    if (!form.brand.trim() || Number(form.pricePerDay) <= 0) {
-      setError("Enter a car make and a valid daily rate.")
+    if (!form.brand.trim() || !form.model.trim()) {
+      setError("Enter both the car make and model.")
       return
     }
     if (!form.categoryId || !categories.some((cat) => cat.id === form.categoryId && cat.isActive !== false)) {
       setError("Select a car category.")
       return
     }
+    if (!Number.isInteger(parsedYear) || parsedYear < 1980 || parsedYear > maxYear) {
+      setError(`Enter a valid year between 1980 and ${maxYear}.`)
+      return
+    }
+    if (Number(form.pricePerDay) <= 0) {
+      setError("Enter a valid daily rate.")
+      return
+    }
+    if ((Number(form.seats) || 0) < 1) {
+      setError("Enter at least 1 seat.")
+      return
+    }
+    if (images.length === 0) {
+      setError("Upload or add at least one car photo.")
+      return
+    }
+    if (!form.description.trim()) {
+      setError("Enter a short description of the vehicle.")
+      return
+    }
+    if (!form.commissionAccepted) {
+      setError(`Accept the ${PARTNER_COMMISSION_PERCENT}% commission terms before submitting.`)
+      return
+    }
 
     setSubmitting(true)
     setError("")
     const selectedCategory = categories.find((cat) => cat.id === form.categoryId)
-    const images = getCarImages(form)
     const payload = {
       brand: form.brand.trim(),
       model: form.model.trim(),
@@ -240,7 +283,10 @@ export default function PartnerDashboardPage() {
       ownerId: authUser.uid,
       ownerName: authUser.displayName || authUser.email || "Partner",
       ownerEmail: authUser.email || "",
-      approvalStatus: "pending",
+      commissionRate: PARTNER_COMMISSION_PERCENT,
+      commissionAccepted: true,
+      commissionAcceptedAt: new Date().toISOString(),
+      approvalStatus: isKycApproved ? "pending" : "draft",
       isPublished: false,
       rejectionReason: "",
     }
@@ -250,14 +296,57 @@ export default function PartnerDashboardPage() {
         ? await updateDocument("cars", editId, payload)
         : await createDocument(payload, "cars")
       if (!result.success) throw result.error || new Error("Unable to submit car listing.")
-      toast.success(editId ? "Car updated and sent for admin approval" : "Car submitted for admin approval")
       setDialogOpen(false)
+      if (isKycApproved) {
+        void sendEmailNotification({
+          type: "car_submitted",
+          carTitle: `${payload.brand} ${payload.model}`.trim(),
+          ownerName: payload.ownerName,
+        })
+        toast.success(editId ? "Car updated and sent for admin approval" : "Car submitted for admin approval")
+      } else if (kycStatus === "submitted") {
+        toast.success("Car saved as draft while your KYC is under review")
+      } else {
+        toast.success("Car saved as draft. Complete KYC verification to submit it for approval.")
+        setKycPageOpen(true)
+      }
     } catch (saveError) {
       console.error("[PartnerDashboard] Save failed:", saveError)
       setError("Could not submit this car listing. Please try again.")
     } finally {
       setSubmitting(false)
     }
+  }
+
+  const handleSubmitDraftProposal = async (car) => {
+    if (!car.commissionAccepted) {
+      openForm(car)
+      setError(`Accept the ${PARTNER_COMMISSION_PERCENT}% commission terms before sending for approval.`)
+      return
+    }
+    if (!isKycApproved) {
+      if (kycStatus === "submitted") {
+        toast.info("Your KYC is under review. You can send this proposal once approved.")
+      } else {
+        setKycPageOpen(true)
+      }
+      return
+    }
+    const result = await updateDocument("cars", car.id, {
+      approvalStatus: "pending",
+      isPublished: false,
+      rejectionReason: "",
+    })
+    if (!result.success) {
+      toast.error("Could not send car proposal.")
+      return
+    }
+    void sendEmailNotification({
+      type: "car_submitted",
+      carTitle: `${car.brand || ""} ${car.model || ""}`.trim(),
+      ownerName: authUser.displayName || authUser.email || "Partner",
+    })
+    toast.success("Car proposal sent for admin approval")
   }
 
   const handleDelete = async () => {
@@ -276,6 +365,22 @@ export default function PartnerDashboardPage() {
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="size-8 animate-spin rounded-full border-b-2 border-gray-800" />
       </div>
+    )
+  }
+
+  if (kycPageOpen) {
+    return (
+      <PartnerVerificationGate
+        uid={authUser.uid}
+        onBack={() => {
+          setKycPageOpen(false)
+          if (searchParams.get("kyc") === "1") router.replace("/partner")
+        }}
+        onSubmitted={() => {
+          setKycPageOpen(false)
+          if (searchParams.get("kyc") === "1") router.replace("/partner")
+        }}
+      />
     )
   }
 
@@ -317,6 +422,7 @@ export default function PartnerDashboardPage() {
               <SelectTrigger className="w-full sm:w-48"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All submissions</SelectItem>
+                <SelectItem value="draft">Drafts ({draftCount})</SelectItem>
                 <SelectItem value="pending">Pending approval</SelectItem>
                 <SelectItem value="approved">Approved & live</SelectItem>
                 <SelectItem value="rejected">Rejected history ({rejectedCount})</SelectItem>
@@ -389,6 +495,9 @@ export default function PartnerDashboardPage() {
                             {formatTSh(getCarPricing(car).pricePerDay)}
                             <span className="font-normal text-muted-foreground"> / day</span>
                           </p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            You earn {formatTSh(getPartnerCommissionBreakdown(car).partnerNet)}/day ({100 - PARTNER_COMMISSION_PERCENT}%)
+                          </p>
                         </td>
                         <td className="px-3 py-2.5">
                           <Badge className={approval.className}>{approval.label}</Badge>
@@ -409,6 +518,18 @@ export default function PartnerDashboardPage() {
                               </Button>
                             ) : (
                               <>
+                                {car.approvalStatus === "draft" && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 gap-1 px-2 text-[11px]"
+                                    disabled={kycStatus === "submitted"}
+                                    onClick={() => handleSubmitDraftProposal(car)}
+                                  >
+                                    <Send className="size-3" />
+                                    {kycStatus === "submitted" ? "Waiting KYC" : "Send proposal"}
+                                  </Button>
+                                )}
                                 <Button variant="ghost" size="icon" aria-label="Edit car" onClick={() => openForm(car)}>
                                   <Pencil className="size-4" />
                                 </Button>
@@ -448,8 +569,8 @@ export default function PartnerDashboardPage() {
                 <Input id="partner-brand" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} required />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="partner-model">Model</Label>
-                <Input id="partner-model" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+                <Label htmlFor="partner-model">Model *</Label>
+                <Input id="partner-model" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} required />
               </div>
               <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
                 <Label htmlFor="partner-category">Category *</Label>
@@ -469,8 +590,8 @@ export default function PartnerDashboardPage() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="partner-year">Year</Label>
-                <Input id="partner-year" type="number" value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} />
+                <Label htmlFor="partner-year">Year *</Label>
+                <Input id="partner-year" type="number" min="1980" max={new Date().getFullYear() + 1} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} required />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="partner-price">Daily rate (TSh) *</Label>
@@ -571,18 +692,82 @@ export default function PartnerDashboardPage() {
             />
 
             <div className="space-y-1.5">
-              <Label htmlFor="partner-description">Description</Label>
-              <Input id="partner-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              <Label htmlFor="partner-description">Description *</Label>
+              <Input id="partner-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required />
             </div>
 
-            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-              Submitted cars remain in <strong>Pending approval</strong> until an administrator approves and publishes them to the website.
-            </div>
+            {(() => {
+              const breakdown = getPartnerCommissionBreakdown(form)
+              return (
+                <div className="space-y-3 rounded-lg border bg-[#f8faf7] p-4 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-foreground">Rental commission breakdown</span>
+                    <span className="rounded-full bg-[#eef3e9] px-2 py-0.5 font-medium text-[#55713e]">
+                      {PARTNER_COMMISSION_PERCENT}% platform fee
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="rounded-md border bg-white px-3 py-2">
+                      <p className="text-muted-foreground">Listing rate</p>
+                      <p className="mt-0.5 text-sm font-semibold text-foreground">{formatTSh(breakdown.effectiveRate)}/day</p>
+                    </div>
+                    <div className="rounded-md border bg-white px-3 py-2">
+                      <p className="text-muted-foreground">Platform fee ({PARTNER_COMMISSION_PERCENT}%)</p>
+                      <p className="mt-0.5 text-sm font-semibold text-amber-700">− {formatTSh(breakdown.commissionAmount)}/day</p>
+                    </div>
+                    <div className="rounded-md border bg-white px-3 py-2">
+                      <p className="text-muted-foreground">Your earnings ({100 - PARTNER_COMMISSION_PERCENT}%)</p>
+                      <p className="mt-0.5 text-sm font-semibold text-[#55713e]">{formatTSh(breakdown.partnerNet)}/day</p>
+                    </div>
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 pt-1 text-xs leading-5 text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.commissionAccepted)}
+                      onChange={(event) => {
+                        setForm({ ...form, commissionAccepted: event.target.checked })
+                        setError("")
+                      }}
+                      className="mt-0.5 size-4 rounded accent-[#71855d]"
+                    />
+                    <span>
+                      I accept the <strong>{PARTNER_COMMISSION_PERCENT}% platform commission fee</strong> deducted when this vehicle is rented, and understand it requires admin approval before going live.
+                    </span>
+                  </label>
+                </div>
+              )
+            })()}
           </form>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={uploadingImage} onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button type="submit" form="partner-car-form" disabled={submitting || uploadingImage} className="bg-[#71855d] hover:bg-[#61744f]">
-              {uploadingImage ? "Uploading images..." : submitting ? "Submitting..." : editId ? "Resubmit for approval" : "Submit for approval"}
+            <Button
+              type="submit"
+              form="partner-car-form"
+              disabled={
+                submitting ||
+                uploadingImage ||
+                !form.brand.trim() ||
+                !form.model.trim() ||
+                !form.categoryId ||
+                !categories.some((cat) => cat.id === form.categoryId && cat.isActive !== false) ||
+                Number(form.year) < 1980 ||
+                Number(form.pricePerDay) <= 0 ||
+                (Number(form.seats) || 0) < 1 ||
+                getCarImages(form).length === 0 ||
+                !form.description.trim() ||
+                !form.commissionAccepted
+              }
+              className="bg-[#71855d] hover:bg-[#61744f]"
+            >
+              {uploadingImage
+                ? "Uploading images..."
+                : submitting
+                  ? "Saving..."
+                  : !isKycApproved
+                    ? "Save as draft"
+                    : editId
+                      ? "Resubmit for approval"
+                      : "Submit for approval"}
             </Button>
           </DialogFooter>
         </DialogContent>

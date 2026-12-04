@@ -3,7 +3,7 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-const Progress = React.forwardRef(({ className, value = 0, ...props }, ref) => (
+const Progress = React.forwardRef(({ className, indicatorClassName, value = 0, ...props }, ref) => (
   <div
     ref={ref}
     role="progressbar"
@@ -14,7 +14,7 @@ const Progress = React.forwardRef(({ className, value = 0, ...props }, ref) => (
     {...props}
   >
     <div
-      className="h-full bg-primary transition-all"
+      className={cn("h-full bg-primary transition-all", indicatorClassName)}
       style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
     />
   </div>

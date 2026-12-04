@@ -24,7 +24,7 @@ export default function Explore() {
     <section className="w-full mt-20 bg-[#f4f6f1] px-4 pb-12 pt-10 md:px-8">
       <div className="mx-auto  max-w-7xl">
       <div className="mb-8 flex flex-col items-center text-center">
-        <h2 className="mb-3 text-3xl font-semibold md:text-5xl">Explore our fleet</h2>
+        <h2 className="font-display mb-3 text-3xl font-semibold tracking-tight md:text-5xl">Explore our fleet</h2>
         <p className="max-w-2xl text-gray-600">
           Find a car for your next journey. The latest vehicles from our fleet are shown here.
         </p>

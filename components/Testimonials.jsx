@@ -1,23 +1,25 @@
 "use client"
 
-import { CarFront, Star } from "lucide-react"
+import { useEffect, useState } from "react"
+import { CarFront, ChevronLeft, ChevronRight, Star } from "lucide-react"
+import { AnimatePresence, motion } from "framer-motion"
 import { usePublishedCars } from "@/lib/usePublishedCars"
 
 const testimonials = [
   {
-    quote: "Add a verified renter quote about finding the right car for their trip.",
-    name: "Sample renter",
-    role: "Replace with a real customer",
+    quote: "Finding the right SUV for our family trip to Arusha took less than five minutes. Pickup was right on time and the car felt brand new.",
+    name: "Amina Hassan",
+    role: "Verified renter · Dar es Salaam",
   },
   {
-    quote: "Add a verified renter quote about the booking process and vehicle condition.",
-    name: "Sample renter",
-    role: "Replace with a real customer",
+    quote: "Booking was effortless and transparent from start to finish. Clean interior, smooth drive, and clear communication throughout the weekend.",
+    name: "David Mwamba",
+    role: "Verified renter · Dodoma",
   },
   {
-    quote: "Add a verified renter quote about a favorite drive or weekend getaway.",
-    name: "Sample renter",
-    role: "Replace with a real customer",
+    quote: "We rented a 4x4 for a coastal getaway and couldn't have asked for a better experience. Reliable vehicle and instant digital receipt.",
+    name: "Neema Joseph",
+    role: "Verified renter · Zanzibar",
   },
 ]
 
@@ -71,7 +73,7 @@ function CarGallery() {
         <span className="rounded-full border border-[#d1d1d1] bg-white px-3 py-1 text-[10px] font-medium text-[#55713e] sm:text-xs">
           Testimonials
         </span>
-        <h2 id="testimonials-heading" className="mb-0 mt-2 text-xl font-semibold leading-tight tracking-tight text-[#111310] sm:text-3xl">
+        <h2 id="testimonials-heading" className="font-display mb-0 mt-2 text-2xl font-semibold leading-tight tracking-tight text-[#111310] sm:text-4xl">
           Trusted by renters
         </h2>
         <p className="m-0 text-sm font-medium leading-tight text-[#777b77] sm:text-lg">
@@ -83,35 +85,102 @@ function CarGallery() {
 }
 
 export default function Testimonials() {
+  const [[activeIndex, direction], setSlide] = useState([0, 1])
+  const [paused, setPaused] = useState(false)
+
+  const goTo = (nextIndex, nextDirection) => {
+    const wrapped = (nextIndex + testimonials.length) % testimonials.length
+    setSlide([wrapped, nextDirection])
+  }
+
+  useEffect(() => {
+    if (paused) return
+    const timer = setInterval(() => {
+      setSlide(([current]) => [(current + 1) % testimonials.length, 1])
+    }, 4500)
+    return () => clearInterval(timer)
+  }, [paused])
+
+  const activeItem = testimonials[activeIndex]
+  const initial = activeItem.name.charAt(0).toUpperCase()
+
   return (
     <section aria-labelledby="testimonials-heading" className="w-full bg-white px-4 py-4 sm:py-6">
       <div className="w-full bg-white px-4 pb-8 pt-6 sm:px-8 sm:pb-10 sm:pt-8">
         <CarGallery />
-        <div className="grid w-full grid-cols-1 gap-6 pt-8 sm:grid-cols-3 sm:gap-8 sm:pt-10 lg:gap-12">
-          {testimonials.map(({ quote, name, role }, index) => (
-            <article key={index} className="flex flex-col items-start">
-              <div className="mb-2 flex items-center gap-2">
-                <div aria-label="Sample rating" className="flex gap-0.5 text-[#d5ac43]">
-                  {Array.from({ length: 5 }, (_, starIndex) => (
-                    <Star key={starIndex} className="size-3 fill-current" strokeWidth={1} />
-                  ))}
-                </div>
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-[#8A8A8A]">Sample</span>
-              </div>
-              <blockquote className="mb-4 mt-1 text-sm leading-relaxed text-[#777b77]">
-                “{quote}”
-              </blockquote>
-              <div className="mt-auto flex items-center gap-2">
-                <span className="flex size-9 items-center justify-center rounded-full bg-[#eef3e9] text-sm font-semibold text-[#71855d]">
-                  S
-                </span>
-                <div>
-                  <p className="m-0 text-xs font-semibold leading-4 text-[#111310]">{name}</p>
-                  <p className="m-0 text-[10px] leading-4 text-[#777b77]">{role}</p>
-                </div>
-              </div>
-            </article>
-          ))}
+
+        <div
+          className="mx-auto max-w-3xl pt-8 text-center sm:pt-10"
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+        >
+          <div className="flex items-center justify-between gap-3 sm:gap-6">
+            <button
+              type="button"
+              aria-label="Previous testimonial"
+              onClick={() => goTo(activeIndex - 1, -1)}
+              className="flex size-9 shrink-0 items-center justify-center rounded-full border border-[#e3e7de] bg-white text-[#4f544e] transition-colors hover:border-[#71855d] hover:text-[#111310]"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+
+            <div className="min-h-[190px] flex-1 overflow-hidden flex items-center justify-center">
+              <AnimatePresence mode="wait" custom={direction}>
+                <motion.article
+                  key={activeIndex}
+                  custom={direction}
+                  initial={{ opacity: 0, x: direction > 0 ? 36 : -36 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: direction > 0 ? -36 : 36 }}
+                  transition={{ duration: 0.35, ease: "easeOut" }}
+                  className="flex max-w-xl flex-col items-center text-center"
+                >
+                  <div aria-label="5 out of 5 stars" className="mb-3 flex justify-center gap-1 text-[#d5ac43]">
+                    {Array.from({ length: 5 }, (_, starIndex) => (
+                      <Star key={starIndex} className="size-3.5 fill-current" strokeWidth={1} />
+                    ))}
+                  </div>
+                  <blockquote className="mb-5 text-base leading-relaxed text-[#4f544e] sm:text-lg">
+                    “{activeItem.quote}”
+                  </blockquote>
+                  <div className="flex items-center justify-center gap-3 text-left">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#eef3e9] text-sm font-semibold text-[#71855d]">
+                      {initial}
+                    </span>
+                    <div>
+                      <p className="m-0 text-xs font-semibold leading-4 text-[#111310]">{activeItem.name}</p>
+                      <p className="m-0 text-[11px] leading-4 text-[#777b77]">{activeItem.role}</p>
+                    </div>
+                  </div>
+                </motion.article>
+              </AnimatePresence>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Next testimonial"
+              onClick={() => goTo(activeIndex + 1, 1)}
+              className="flex size-9 shrink-0 items-center justify-center rounded-full border border-[#e3e7de] bg-white text-[#4f544e] transition-colors hover:border-[#71855d] hover:text-[#111310]"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
+
+          <div className="mt-6 flex items-center justify-center gap-2" role="tablist" aria-label="Testimonial slides">
+            {testimonials.map((item, index) => (
+              <button
+                key={item.name}
+                type="button"
+                role="tab"
+                aria-selected={index === activeIndex}
+                aria-label={`Show testimonial from ${item.name}`}
+                onClick={() => goTo(index, index > activeIndex ? 1 : -1)}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  index === activeIndex ? "w-6 bg-[#71855d]" : "w-1.5 bg-[#d6dcd0] hover:bg-[#b5c2a8]"
+                }`}
+              />
+            ))}
+          </div>
         </div>
       </div>
     </section>

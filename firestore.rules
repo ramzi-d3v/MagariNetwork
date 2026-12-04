@@ -32,8 +32,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.userId == userId
-        && request.resource.data.role == 'customer'
-        && request.resource.data.roles == ['customer']
+        && request.resource.data.role in ['customer', 'partner']
+        && request.resource.data.roles == [request.resource.data.role]
         && request.resource.data.isAdmin == false;
 
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
@@ -51,7 +51,7 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         isPartner()
         && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.approvalStatus in ['draft', 'pending']
         && request.resource.data.isPublished == false
       );
       allow update: if isAdmin() || (
@@ -59,7 +59,7 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.isPublished == false
-        && request.resource.data.approvalStatus == 'pending'
+        && request.resource.data.approvalStatus in ['draft', 'pending']
       );
       allow delete: if isAdmin() || (
         isPartner()

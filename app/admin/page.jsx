@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useAuth } from "@/firebase/AuthContext"
 import { getAllDocuments, getMultipleDocsByFieldNames } from "@/firebase/databaseOperations"
-import { ArrowUpRight, CalendarDays, CarFront, CircleDollarSign, Plus, UsersRound } from "lucide-react"
+import { ArrowUpRight, CalendarDays, CarFront, CircleDollarSign, Plus, ShieldCheck, UsersRound } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -14,7 +14,7 @@ import { formatTSh } from "@/lib/currency"
 export default function AdminDashboard() {
   const router = useRouter()
   const { authUser, isFetchingAuthUser, isAdmin } = useAuth()
-  const [stats, setStats] = useState({ cars: 0, rentals: 0, clients: 0, revenue: 0 })
+  const [stats, setStats] = useState({ cars: 0, rentals: 0, clients: 0, revenue: 0, pendingKyc: 0 })
   const [recentRentals, setRecentRentals] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -27,14 +27,16 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (!authUser || !isAdmin()) return
     const fetchStats = async () => {
-      const [cars, bookings, users] = await Promise.all([
+      const [cars, bookings, users, verifications] = await Promise.all([
         getAllDocuments("cars"),
         getAllDocuments("bookings"),
         getAllDocuments("users"),
+        getAllDocuments("partnerVerifications"),
       ])
       const revenue = bookings.filter((rental) => rental.paymentStatus === "paid")
         .reduce((sum, rental) => sum + Number(rental.totalCost || 0), 0)
-      setStats({ cars: cars.length, rentals: bookings.length, clients: users.length, revenue })
+      const pendingKyc = verifications.filter((item) => item.status === "submitted").length
+      setStats({ cars: cars.length, rentals: bookings.length, clients: users.length, revenue, pendingKyc })
       setRecentRentals(bookings.slice(0, 5))
       setLoading(false)
     }
@@ -77,6 +79,29 @@ export default function AdminDashboard() {
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {overview.map((item) => <AdminStatCard key={item.label} {...item} />)}
         </section>
+
+        {stats.pendingKyc > 0 && (
+          <Card className="border-amber-200 bg-amber-50/70 py-0 shadow-none">
+            <CardContent className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+                  <ShieldCheck className="size-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    {stats.pendingKyc} partner KYC {stats.pendingKyc === 1 ? "submission" : "submissions"} waiting for approval
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Review the submitted ID and live facial capture in Clients & Partners.
+                  </p>
+                </div>
+              </div>
+              <Button asChild size="sm" className="shrink-0 bg-[#71855d] hover:bg-[#61744f]">
+                <Link href="/admin/clients?tab=kyc">Review KYC</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_15rem]">
           <Card className="gap-0 border-border/70 py-0 shadow-none">

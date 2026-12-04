@@ -1,10 +1,11 @@
 "use client"
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { ArrowRight, Eye, EyeOff } from "lucide-react"
 import { useAuth } from "@/firebase/AuthContext"
+import { getRoleHomePath } from "@/lib/role-redirect"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,28 +13,22 @@ import { Label } from "@/components/ui/label"
 
 export default function LoginPage() {
   const router = useRouter()
-  const { signIn, signInWithGoogle, error, setError } = useAuth()
+  const searchParams = useSearchParams()
+  const isPartnerPreset = searchParams.get("role") === "partner"
+  const rawNext = searchParams.get("next") || ""
+  const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : ""
+  const { authUser, isFetchingAuthUser, signIn, signInWithGoogle, error, setError } = useAuth()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [localError, setLocalError] = useState("")
 
-  const getRedirectPath = (profile) => {
-    if (profile?.isAdmin || profile?.role === "admin" || profile?.role === "super_admin") {
-      return "/admin"
+  useEffect(() => {
+    if (!isFetchingAuthUser && authUser) {
+      router.replace(safeNext || getRoleHomePath(authUser))
     }
-    if (
-      profile &&
-      profile.isActive !== false &&
-      profile.status !== "suspended" &&
-      profile.status !== "blocked" &&
-      (profile.role === "partner" || profile.roles?.includes("partner"))
-    ) {
-      return "/partner"
-    }
-    return "/account"
-  }
+  }, [authUser, isFetchingAuthUser, router, safeNext])
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -47,7 +42,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       const profile = await signIn(email, password)
-      router.push(getRedirectPath(profile))
+      router.push(safeNext || getRoleHomePath(profile))
     } catch (loginError) {
       setLocalError(loginError.message)
     } finally {
@@ -60,8 +55,8 @@ export default function LoginPage() {
     setError(null)
     setLoading(true)
     try {
-      const profile = await signInWithGoogle()
-      router.push(getRedirectPath(profile))
+      const profile = await signInWithGoogle(isPartnerPreset ? { role: "partner" } : {})
+      router.push(safeNext || getRoleHomePath(profile))
     } catch (loginError) {
       setLocalError(loginError.message)
     } finally {
@@ -169,7 +164,15 @@ export default function LoginPage() {
 
           <p className="mt-8 border-t border-border pt-5 text-center text-sm text-muted-foreground">
             New to Magari Network?{" "}
-            <Link href="/signup" className="font-medium text-[#6b8953] underline-offset-4 hover:underline">
+            <Link
+              href={(() => {
+                const params = new URLSearchParams()
+                if (isPartnerPreset) params.set("role", "partner")
+                if (safeNext) params.set("next", safeNext)
+                return params.size ? `/signup?${params.toString()}` : "/signup"
+              })()}
+              className="font-medium text-[#6b8953] underline-offset-4 hover:underline"
+            >
               Create an account
             </Link>
           </p>

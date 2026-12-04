@@ -15,6 +15,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getCarPricing } from "@/lib/car-pricing"
 import { formatTSh } from "@/lib/currency"
+import { sendEmailNotification } from "@/lib/email/client"
 import { getPaymentProvider } from "@/lib/payment-methods"
 
 export default function BookCarPage() {
@@ -57,10 +58,10 @@ export default function BookCarPage() {
   }, [authUser])
 
   useEffect(() => {
-    if (!isFetchingAuthUser && !authUser) {
-      router.push("/login")
+    if (!isFetchingAuthUser && !authUser && carId) {
+      router.replace(`/login?next=${encodeURIComponent(`/book/${carId}`)}`)
     }
-  }, [authUser, isFetchingAuthUser, router])
+  }, [authUser, isFetchingAuthUser, carId, router])
 
   useEffect(() => {
     if (!carId) return
@@ -167,6 +168,11 @@ export default function BookCarPage() {
       if (result.success) {
         setRentalId(result.id)
         setSuccess(true)
+        void sendEmailNotification({
+          type: "booking_created",
+          rental: { id: result.id, ...bookingData },
+          car: { ownerEmail: car?.ownerEmail || "", ownerName: car?.ownerName || "" },
+        })
       } else {
         setError("Rental request failed. Please try again.")
       }

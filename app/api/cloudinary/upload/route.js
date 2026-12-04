@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import { NextResponse } from "next/server"
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
+const ALLOWED_FOLDERS = new Set(["magari-cars", "magari-avatars"])
 
 export async function POST(request) {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME
@@ -30,7 +31,10 @@ export async function POST(request) {
     }
 
     const timestamp = Math.floor(Date.now() / 1000)
-    const folder = "magari-cars"
+    const requestedFolder = incoming.get("folder")
+    const folder = typeof requestedFolder === "string" && ALLOWED_FOLDERS.has(requestedFolder)
+      ? requestedFolder
+      : "magari-cars"
     const signaturePayload = `folder=${folder}&timestamp=${timestamp}${apiSecret}`
     const signature = crypto.createHash("sha1").update(signaturePayload).digest("hex")
 

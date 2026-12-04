@@ -3,26 +3,30 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useParams, useSearchParams } from "next/navigation"
-import { AlertCircle, CarFront, ChevronLeft, ChevronRight, Cog, Fuel, Users } from "lucide-react"
+import { AlertCircle, CalendarDays, CarFront, ChevronLeft, ChevronRight, Cog, Fuel, UserRound, Users } from "lucide-react"
 import { useAuth } from "@/firebase/AuthContext"
-import { getSingleDocument } from "@/firebase/databaseOperations"
+import { getMultipleDocsByFieldNames, getSingleDocument } from "@/firebase/databaseOperations"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import RentalDuration from "@/components/RentalDuration"
 import { getCarPricing } from "@/lib/car-pricing"
 import { formatTSh } from "@/lib/currency"
+import { getRentalDuration } from "@/lib/rental-duration"
 
 export default function CarDetailsPage() {
   const { slug } = useParams()
   const searchParams = useSearchParams()
   const { authUser, isFetchingAuthUser } = useAuth()
   const previewRequested = searchParams.get("preview") === "1"
+  const requestedBookingId = searchParams.get("bookingId") || ""
   const isAdmin = Boolean(
     authUser?.isAdmin === true ||
     authUser?.role === "admin" ||
     authUser?.role === "super_admin"
   )
   const [car, setCar] = useState(null)
+  const [adminBooking, setAdminBooking] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [activeTab, setActiveTab] = useState("details")
@@ -45,7 +49,7 @@ export default function CarDetailsPage() {
 
     getSingleDocument("cars", carId).then((result) => {
       if (!active) return
-      if (!result || (!previewRequested && (result.isPublished !== true || result.status !== "available"))) {
+      if (!result || (!previewRequested && !isAdmin && (result.isPublished !== true || result.status !== "available"))) {
         setError("This car is no longer available.")
       } else {
         setCar(result)
@@ -60,6 +64,33 @@ export default function CarDetailsPage() {
 
     return () => { active = false }
   }, [slug, previewRequested, isFetchingAuthUser, isAdmin])
+
+  useEffect(() => {
+    if (!isAdmin || !car?.id) {
+      setAdminBooking(null)
+      return
+    }
+    let active = true
+    const loadBookingDetails = async () => {
+      try {
+        if (requestedBookingId) {
+          const booking = await getSingleDocument("bookings", requestedBookingId)
+          if (active && booking) {
+            setAdminBooking(booking)
+            return
+          }
+        }
+        const carBookings = await getMultipleDocsByFieldNames("bookings", [{ fieldName: "carId", value: car.id }])
+        if (!active) return
+        const currentBooking = carBookings.find((item) => !["completed", "cancelled"].includes(item.status)) || carBookings[0] || null
+        setAdminBooking(currentBooking)
+      } catch {
+        if (active) setAdminBooking(null)
+      }
+    }
+    loadBookingDetails()
+    return () => { active = false }
+  }, [isAdmin, car?.id, requestedBookingId])
 
   if (loading) {
     return <div className="flex min-h-[60vh] items-center justify-center"><div className="size-8 animate-spin rounded-full border-b-2 border-gray-800" /></div>
@@ -93,10 +124,84 @@ export default function CarDetailsPage() {
 
   return (
     <main className="min-h-screen bg-white pb-12 text-[#242922]">
-      {previewRequested && (
-        <div className="mx-auto flex w-[92%] max-w-[1100px] items-center justify-between gap-3 py-4 sm:w-[81.5%]">
-          <p className="text-sm font-medium text-amber-800">Admin preview — this listing is not visible to customers.</p>
-          <Button asChild variant="outline" size="sm"><Link href="/admin/cars">Back to car listings</Link></Button>
+      {isAdmin && (previewRequested || adminBooking) && (
+        <div className="border-b bg-[#f8faf7]/60">
+          <div className="mx-auto flex w-[92%] max-w-[1100px] flex-col gap-4 py-4 sm:w-[81.5%]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#55713e]">
+                {adminBooking ? "Booking & Availability" : "Admin preview — not visible to customers"}
+              </p>
+              <div className="flex items-center gap-3 text-xs">
+                {adminBooking && (
+                  <Link href="/admin/bookings" className="font-medium text-muted-foreground transition-colors hover:text-foreground">
+                    ← Back to rentals
+                  </Link>
+                )}
+                <Link href="/admin/cars" className="font-medium text-muted-foreground transition-colors hover:text-foreground">
+                  Car listings
+                </Link>
+              </div>
+            </div>
+
+            {adminBooking && (() => {
+              const duration = getRentalDuration(adminBooking.startDate, adminBooking.endDate, adminBooking.days)
+              const isOverdue = duration?.status === "expired"
+              const availabilityText = ["completed", "cancelled"].includes(adminBooking.status)
+                ? "Available now"
+                : isOverdue
+                  ? `Overdue by ${duration.daysOverdue}d (was due ${adminBooking.endDate})`
+                  : adminBooking.endDate
+                    ? `Free after ${adminBooking.endDate}`
+                    : "Return date pending"
+
+              return (
+                <div className="grid gap-4 border-t border-[#e5ebe0] pt-3 text-xs sm:grid-cols-3 sm:gap-6">
+                  <div className="space-y-0.5">
+                    <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <CalendarDays className="size-3.5" />
+                      When it will be free
+                    </p>
+                    <p className={`text-sm font-medium ${isOverdue ? "text-rose-700/90" : "text-foreground"}`}>
+                      {availabilityText}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {adminBooking.startDate || "—"} → {adminBooking.endDate || "—"}
+                    </p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <UserRound className="size-3.5" />
+                      Client
+                    </p>
+                    {adminBooking.userId ? (
+                      <Link
+                        href={`/account?userId=${encodeURIComponent(adminBooking.userId)}`}
+                        className="block text-sm font-medium text-[#55713e] hover:underline"
+                      >
+                        {adminBooking.userName || "Client"}
+                      </Link>
+                    ) : (
+                      <p className="text-sm font-medium">{adminBooking.userName || "Guest"}</p>
+                    )}
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {adminBooking.phoneNumber || "—"}
+                    </p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-muted-foreground">Status</span>
+                      <span className="text-[11px] font-medium capitalize text-foreground">
+                        {adminBooking.status || "pending"} · {adminBooking.paymentStatus || "unpaid"}
+                      </span>
+                    </div>
+                    <RentalDuration rental={adminBooking} />
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
         </div>
       )}
       <header className="relative h-[254px] w-full overflow-hidden bg-[#71837b] sm:h-[34.65vw] sm:max-h-[440px]">

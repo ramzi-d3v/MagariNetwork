@@ -7,6 +7,7 @@ import { AboutSection } from "@/components/AboutSection";
 
 import FeaturedCars from "@/components/FeaturedCars";
 import Hero from "@/components/Hero";
+import ListYourCarSection from "@/components/ListYourCarSection";
 import Testimonials from "@/components/Testimonials";
 
 export default function Home() {
@@ -32,6 +33,9 @@ export default function Home() {
 
       {/* Featured Cars Section */}
       <FeaturedCars />
+
+      {/* List Your Car Section */}
+      <ListYourCarSection />
 
       {/* Brand Marquee */}
       <div className="mt-10 flex flex-col items-center justify-center">
